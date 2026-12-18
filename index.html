@@ -624,52 +624,48 @@
 
           <form id="goalForm">
 
-            <div class="form-grid">
+        <div class="form-grid">
 
-              <div class="field full">
-                <label>Goal title</label>
+  <div class="field full">
+    <label>Goal title</label>
+    <input
+      id="goalTitle"
+      required
+      placeholder="e.g. Build a successful business">
+  </div>
 
-                <input
-                  id="goalTitle"
-                  required
-                  placeholder="e.g. Build a successful business">
-              </div>
+  <div class="field">
+    <label>Category</label>
+    <select id="goalCategory">
+      <option>Career</option>
+      <option>Financial</option>
+      <option>Health & Fitness</option>
+      <option>Education</option>
+      <option>Business</option>
+      <option>Relationships</option>
+      <option>Personal Growth</option>
+      <option>Spiritual Growth</option>
+      <option>Other</option>
+    </select>
+  </div>
 
-              <div class="field">
-                <label>Category</label>
+  <div class="field">
+    <label>Priority</label>
+    <select id="goalPriority">
+      <option>High</option>
+      <option>Medium</option>
+      <option>Low</option>
+    </select>
+  </div>
 
-                <select id="goalCategory">
-                  <option>Career</option>
-                  <option>Financial</option>
-                  <option>Health & Fitness</option>
-                  <option>Education</option>
-                  <option>Business</option>
-                  <option>Relationships</option>
-                  <option>Personal Growth</option>
-                  <option>Spiritual Growth</option>
-                  <option>Other</option>
-                </select>
-              </div>
+  <div class="field full">
+    <label>Why is this important?</label>
+    <textarea
+      id="goalWhy"
+      placeholder="Describe why you want to achieve this..."></textarea>
+  </div>
 
-              <div class="field">
-                <label>Priority</label>
-
-                <select id="goalPriority">
-                  <option>High</option>
-                  <option>Medium</option>
-                  <option>Low</option>
-                </select>
-              </div>
-
-              <div class="field full">
-                <label>Why is this important?</label>
-
-                <textarea
-                  id="goalWhy"
-                  placeholder="Describe why you want to achieve this..."></textarea>
-              </div>
-
-            </div>
+</div>
 
             <button class="primary-btn" type="submit">
               <i data-lucide="plus"></i>

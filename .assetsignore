@@ -1,5 +1,10 @@
 
+
 .git
 .git/**
 .wrangler
 .wrangler/**
+node_modules/
+.env
+.env.*
+!.env.example

@@ -2048,3 +2048,258 @@ body.dark .day.selected {
   }
 
 }
+/* YEARLY GOAL IMAGE UPLOAD */
+
+.goal-image-preview {
+  margin-top: 10px;
+  width: 110px;
+  height: 90px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-color, #ddd);
+}
+
+.goal-image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.goal-card-image {
+  width: 100%;
+  height: 130px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.goal-card-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+/* HORIZONTAL GOAL CATEGORY BADGE */
+
+.goal-card .category-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 12px;
+  border-radius: 20px;
+  white-space: nowrap;
+  line-height: 1.2;
+  margin-bottom: 10px;
+}
+/* =================================
+   ASCEND YEARLY GOAL IMAGE LAYOUT
+================================= */
+
+.goal-layout {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+
+.goal-image-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.goal-image-circle {
+  width: 125px;
+  height: 125px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px dashed var(--gold);
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.goal-image-circle:hover {
+  border-color: var(--navy);
+  transform: scale(1.03);
+}
+
+.goal-image-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.goal-image-circle span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+}
+
+.goal-image-circle i,
+.goal-image-circle svg {
+  width: 25px;
+  height: 25px;
+}
+
+.goal-image-circle small {
+  font-size: 11px;
+}
+
+.goal-details-panel {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.goal-details-panel .field {
+  margin: 0;
+}
+
+.goal-details-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.goal-details-panel textarea {
+  min-height: 65px;
+  resize: vertical;
+}
+
+@media (max-width: 600px) {
+  .goal-layout {
+    grid-template-columns: 90px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .goal-image-circle {
+    width: 85px;
+    height: 85px;
+  }
+
+  .goal-details-panel {
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .goal-details-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* YEARLY GOAL HORIZONTAL CARD */
+
+.yearly-goal-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 22px;
+  width: 100%;
+}
+
+.yearly-goal-avatar {
+  width: 120px;
+  height: 120px;
+  min-width: 120px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--gold-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.yearly-goal-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.yearly-goal-placeholder {
+  color: var(--gold);
+  font-size: 30px;
+}
+
+.yearly-goal-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.yearly-goal-content h3 {
+  margin: 10px 0;
+}
+
+.yearly-goal-content p {
+  margin-bottom: 14px;
+}
+
+@media (max-width: 600px) {
+  .yearly-goal-layout {
+    gap: 14px;
+  }
+
+  .yearly-goal-avatar {
+    width: 82px;
+    height: 82px;
+    min-width: 82px;
+  }
+}
+
+/* COLLAPSIBLE YEARLY GOALS */
+
+.goal-expand-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.goal-expand-btn h3 {
+  margin: 8px 0 14px;
+}
+
+.goal-expand-btn i {
+  transition: transform 0.25s ease;
+}
+
+.goal-expand-btn.expanded i {
+  transform: rotate(180deg);
+}
+
+.goal-hidden-details {
+  padding-top: 18px;
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.goal-hidden-details[hidden] {
+  display: none;
+}
+
+.goal-image-clickable {
+  cursor: pointer;
+}

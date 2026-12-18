@@ -471,14 +471,46 @@ function initializeNavigation() {
       });
     });
 }
+// YEARLY GOAL IMAGE PREVIEW
+function initializeGoalImagePreview() {
+  const imageInput = $("goalImage");
+  const previewImg = $("goalPreviewImg");
+  const placeholder = $("goalImagePlaceholder");
 
+  if (!imageInput || !previewImg || !placeholder) {
+    console.error("Goal image elements were not found.");
+    return;
+  }
+
+  imageInput.addEventListener("change", event => {
+    const file = event.target.files[0];
+
+    if (!file) return;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      toast("Only JPG, PNG and WEBP images are allowed.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 3 * 1024 * 1024) {
+      toast("Image must not exceed 3 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    previewImg.src = URL.createObjectURL(file);
+    previewImg.hidden = false;
+    placeholder.hidden = true;
+  });
+}
 // =====================================
 // PART 2: YEARLY GOALS
 // =====================================
 
 function initializeGoals() {
 
-  $("goalForm").addEventListener("submit", event => {
+  $("goalForm").addEventListener("submit", async event => {
     event.preventDefault();
 
     const title = $("goalTitle").value.trim();
@@ -497,14 +529,136 @@ function initializeGoals() {
       createdAt: new Date().toISOString()
     };
 
-    data.goals.push(goal);
+    try {
+      data.goals.push(goal);
 
-    event.target.reset();
+      await save();
 
-    save();
+      event.target.reset();
 
-    toast("Your yearly goal has been added!");
+      toast("Your yearly goal has been added!");
+
+    } catch (error) {
+      console.error("Goal creation error:", error);
+      toast("Unable to add goal. Please try again.");
+    }
   });
+
+
+  // UPLOAD OR CHANGE YEARLY GOAL IMAGE
+
+  $("goalsList").addEventListener("change", async event => {
+
+    const input = event.target.closest("[data-goal-image-input]");
+
+    if (!input) return;
+
+    const file = input.files[0];
+
+    if (!file) return;
+
+    const goalId = input.dataset.goalImageInput;
+
+    const goal = data.goals.find(item => item.id === goalId);
+
+    if (!goal) {
+      toast("Goal not found.");
+      return;
+    }
+
+    if (!currentUser || !currentUser.id) {
+      toast("Please sign in before uploading an image.");
+      input.value = "";
+      return;
+    }
+
+    const allowedTypes = {
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp"
+    };
+
+    if (!allowedTypes[file.type]) {
+      toast("Only JPG, PNG and WEBP images are allowed.");
+      input.value = "";
+      return;
+    }
+
+    if (file.size > 3 * 1024 * 1024) {
+      toast("Image must not exceed 3 MB.");
+      input.value = "";
+      return;
+    }
+
+    try {
+
+      const extension = allowedTypes[file.type];
+
+      const imagePath =
+        `${currentUser.id}/${goalId}-${uid()}.${extension}`;
+
+      const { data: uploaded, error: uploadError } =
+        await supabaseClient.storage
+          .from("goal-images")
+          .upload(imagePath, file, {
+            cacheControl: "3600",
+            upsert: false,
+            contentType: file.type
+          });
+
+      if (uploadError) throw uploadError;
+
+      const { data: publicData } = supabaseClient.storage
+        .from("goal-images")
+        .getPublicUrl(uploaded.path);
+
+      goal.imageUrl = publicData.publicUrl;
+      goal.imagePath = uploaded.path;
+
+      await save();
+
+      toast("Goal image uploaded successfully!");
+
+    } catch (error) {
+
+      console.error("Goal image upload error:", error);
+
+      toast("Unable to upload image. Please try again.");
+
+    } finally {
+      input.value = "";
+    }
+
+  });
+
+
+  
+  // INDEPENDENT GOAL EXPANSION
+
+  $("goalsList").addEventListener("click", event => {
+
+    const button = event.target.closest("[data-toggle-goal]");
+
+    if (!button) return;
+
+    // Find only the card containing the clicked button
+    const goalCard = button.closest(".goal-card");
+
+    if (!goalCard) return;
+
+    // Find details belonging to this specific goal
+    const details = goalCard.querySelector(".goal-hidden-details");
+
+    if (!details) return;
+
+    // Toggle only this goal
+    details.hidden = !details.hidden;
+
+    button.classList.toggle("expanded", !details.hidden);
+
+  });
+
+  // DELETE YEARLY GOAL
 
   $("goalsList").addEventListener("click", event => {
 
@@ -514,30 +668,22 @@ function initializeGoals() {
 
     const id = button.dataset.deleteGoal;
 
-    if (!confirm("Delete this goal and its linked objectives?")) {
-      return;
-    }
+    if (!confirm("Delete this goal and its linked objectives?")) return;
 
     const monthlyIds = data.monthly
       .filter(item => item.goalId === id)
       .map(item => item.id);
 
-    data.goals = data.goals.filter(
-      goal => goal.id !== id
-    );
-
-    data.monthly = data.monthly.filter(
-      item => item.goalId !== id
-    );
-
-    data.daily = data.daily.filter(
-      task => !monthlyIds.includes(task.monthlyId)
-    );
+    data.goals = data.goals.filter(goal => goal.id !== id);
+    data.monthly = data.monthly.filter(item => item.goalId !== id);
+    data.daily = data.daily.filter(task => !monthlyIds.includes(task.monthlyId));
 
     save();
 
     toast("Goal deleted successfully!");
+
   });
+
 }
 
 // =====================================
@@ -558,45 +704,88 @@ function renderGoals() {
         return `
           <div class="goal-card">
 
-            <span class="category-tag">
-              ${escapeHTML(goal.category)}
-            </span>
+            <div class="yearly-goal-layout">
 
-            <h3>${escapeHTML(goal.title)}</h3>
+              <label
+                class="yearly-goal-avatar goal-image-clickable"
+                for="goalImage-${goal.id}"
+                title="Upload or change image">
 
-            <p>
-              ${escapeHTML(
-                goal.why || "A commitment to your future."
-              )}
-            </p>
+                ${goal.imageUrl ? `
+                  <img
+                    src="${escapeHTML(goal.imageUrl)}"
+                    alt="${escapeHTML(goal.title)}"
+                    loading="lazy">
+                ` : `
+                  <div class="yearly-goal-placeholder">
+                    <i data-lucide="image"></i>
+                    <small>Upload image</small>
+                  </div>
+                `}
 
-            <div class="card-footer">
+                <input
+                  type="file"
+                  id="goalImage-${goal.id}"
+                  accept="image/jpeg,image/png,image/webp"
+                  data-goal-image-input="${goal.id}"
+                  hidden>
 
-              <small>
-                Priority: ${escapeHTML(goal.priority)}
-              </small>
+              </label>
 
-              <strong>${progress}%</strong>
+              <div class="yearly-goal-content">
 
-            </div>
+                <button
+                  type="button"
+                  class="goal-expand-btn"
+                  data-toggle-goal="${goal.id}">
 
-            <div class="progress-track">
+                  <h3>${escapeHTML(goal.title)}</h3>
 
-              <div class="progress-fill"
-                style="width:${progress}%">
+                  <i data-lucide="chevron-down"></i>
+
+                </button>
+
+                <div class="card-footer">
+                  <small>Yearly progress</small>
+                  <strong>${progress}%</strong>
+                </div>
+
+                <div class="progress-track">
+                  <div class="progress-fill"
+                    style="width:${progress}%">
+                  </div>
+                </div>
+
               </div>
 
             </div>
 
-            <div class="card-footer">
+            <div
+              class="goal-hidden-details"
+              id="goalDetails-${goal.id}"
+              hidden>
 
-              <small>Yearly progress</small>
+              <span class="category-tag">
+                ${escapeHTML(goal.category)}
+              </span>
 
-              <button
-                class="delete-btn"
-                data-delete-goal="${goal.id}">
-                Delete
-              </button>
+              <p>
+                ${escapeHTML(
+                  goal.why || "A commitment to your future."
+                )}
+              </p>
+
+              <div class="card-footer">
+                <small>
+                  Priority: ${escapeHTML(goal.priority)}
+                </small>
+
+                <button
+                  class="delete-btn"
+                  data-delete-goal="${goal.id}">
+                  Delete
+                </button>
+              </div>
 
             </div>
 
@@ -611,8 +800,6 @@ function renderGoals() {
         Add your first yearly goal.
       </div>
     `;
-
-  // Populate goal selection in monthly form
 
   $("monthlyGoal").innerHTML = `
     <option value="">Choose a yearly goal</option>
