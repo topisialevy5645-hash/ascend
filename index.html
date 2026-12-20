@@ -620,54 +620,403 @@
 
         </button>
 
-        <div id="yearlyFormContent" hidden>
+       <div id="yearlyFormContent" hidden>
+<form id="goalForm">
+    
+<!-- =====================================
+     STEP 1: SELECT LIFE AREA
+===================================== -->
 
-          <form id="goalForm">
+<div class="form-grid">
+
+  <div class="field full">
+    <label for="goalCategory">1. Choose a life area</label>
+
+    <select id="goalCategory" required>
+      <option value="">Select a life area</option>
+      <option value="Spirituality">Spirituality</option>
+      <option value="Health & Fitness">Health & Fitness</option>
+      <option value="Personal Development">Personal Development</option>
+      <option value="Education & Learning">Education & Learning</option>
+      <option value="Career & Profession">Career & Profession</option>
+      <option value="Finance & Wealth">Finance & Wealth</option>
+      <option value="Family">Family</option>
+      <option value="Relationships & Social Life">Relationships & Social Life</option>
+      <option value="Business & Entrepreneurship">Business & Entrepreneurship</option>
+      <option value="Lifestyle & Recreation">Lifestyle & Recreation</option>
+      <option value="Other">Other</option>
+    </select>
+  </div>
+
+  <!-- STEP 2: SUGGESTED GOALS -->
+
+  <div class="field full" id="goalSuggestionField" hidden>
+    <label for="goalSuggestion">2. Choose a suggested goal</label>
+
+    <select id="goalSuggestion">
+      <option value="">Choose a suggested goal</option>
+      <option value="custom">+ Create my own goal</option>
+    </select>
+
+    <small>Choose a suggestion or create a goal of your own.</small>
+  </div>
+
+  <!-- CUSTOM GOAL -->
+
+  <div class="field full" id="customGoalField" hidden>
+    <label for="customGoalTitle">Enter your custom goal</label>
+
+    <input
+      type="text"
+      id="customGoalTitle"
+      placeholder="What would you like to achieve?">
+  </div>
+<!-- SMART GOAL-SPECIFIC QUESTIONS -->
+<div class="field full" id="goalSpecificQuestions" hidden>
+  <div class="section-heading">
+    <h3 id="goalQuestionsHeading">Tell us more about your goal</h3>
+    <p id="goalQuestionsDescription">
+      Add details to help Ascend create a practical plan.
+    </p>
+  </div>
+
+  <div id="goalQuestionsFields" class="form-grid"></div>
+</div>
+  <!-- Existing JavaScript continues using this ID -->
+  <input type="hidden" id="goalTitle">
+  
+  <!-- STEP 3: GOAL DETAILS -->
+
+  <div class="form-grid full" id="goalDetailsFields" hidden>
+
+    <div class="field">
+      <label for="goalPriority">Priority</label>
+      <select id="goalPriority">
+        <option>High</option>
+        <option selected>Medium</option>
+        <option>Low</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="goalStartDate">Start date</label>
+      <input type="date" id="goalStartDate" required>
+    </div>
+
+    <div class="field">
+      <label for="goalEndDate">Target completion date</label>
+      <input type="date" id="goalEndDate" required>
+    </div>
+
+    <!-- Temporary compatibility fields.
+         We will move scheduling to activities later. -->
+
+    <div class="field full">
+      <label for="goalCommitment">Commitment structure</label>
+      <select id="goalCommitment">
+        <option value="monthly">Monthly commitments only</option>
+        <option value="daily">Daily commitments only</option>
+        <option value="both" selected>Monthly + Daily commitments</option>
+      </select>
+    </div>
+
+    <div class="field full" id="goalDaysPerWeekField">
+      <label for="goalDaysPerWeek">
+        How many days per week will you work on this goal?
+      </label>
+
+      <select id="goalDaysPerWeek">
+        <option value="1">1 day per week</option>
+        <option value="2">2 days per week</option>
+        <option value="3">3 days per week</option>
+        <option value="4">4 days per week</option>
+        <option value="5">5 days per week</option>
+        <option value="6">6 days per week</option>
+        <option value="7" selected>Every day (7 days)</option>
+      </select>
+    </div>
+
+    <div class="field full">
+      <label for="goalWhy">Why is this important?</label>
+      <textarea
+        id="goalWhy"
+        placeholder="Describe why you want to achieve this...">
+      </textarea>
+    </div>
+<!-- DOES THIS GOAL REQUIRE MULTIPLE ACTIVITIES? -->
+<div class="field full" id="multipleActivitiesQuestion">
+
+  <label for="goalHasMultipleActivities">
+    Does this goal require more than one activity?
+  </label>
+
+  <select id="goalHasMultipleActivities" required>
+    <option value="">Choose an answer</option>
+    <option value="no">No — one main activity is enough</option>
+    <option value="yes">Yes — I need multiple activities</option>
+  </select>
+
+   <small>
+    Choose Yes if you need to perform different activities
+    to achieve this goal.
+  </small>
+
+</div>
+
+<!-- TARGET FOR GOALS WITHOUT MULTIPLE ACTIVITIES -->
+<div class="field full" id="singleGoalTargetFields" hidden>
+
+  <div class="form-group">
+    <label for="goalTarget">What do you want to achieve?</label>
+    <input
+      type="number"
+      id="goalTarget"
+      min="0.01"
+      step="any"
+      placeholder="e.g. 1200">
+  </div>
+
+  <div class="form-group">
+    <label for="goalTargetUnit">Measurement unit</label>
+    <input
+      type="text"
+      id="goalTargetUnit"
+      placeholder="e.g. pages, questions, KSh, kg">
+  </div>
+
+  <div class="form-group">
+    <label for="goalTargetFrequency">How often will you work towards this target?</label>
+
+    <select id="goalTargetFrequency">
+      <option value="daily">Daily</option>
+      <option value="weekdays">Selected days of the week</option>
+      <option value="weekly">Weekly</option>
+      <option value="monthly">Monthly</option>
+      <option value="once">One-time target</option>
+    </select>
+  </div>
+
+  <div class="form-group" id="goalTargetWeekdaysField" hidden>
+    <label>Select your working days</label>
+
+    <div class="weekday-options">
+      <label><input type="checkbox" name="goalTargetWeekdays" value="1"> Mon</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="2"> Tue</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="3"> Wed</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="4"> Thu</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="5"> Fri</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="6"> Sat</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="0"> Sun</label>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- =====================================
+     GOAL ACTIVITIES BUILDER
+===================================== -->
+
+<div class="activity-builder-section full" id="activityBuilderSection" hidden>
+
+  <div class="section-heading">
+    <h3>Build Your Action Plan</h3>
+    <p>
+      Turn your goal into practical activities.
+      Each activity can have its own schedule and measurable target.
+    </p>
+  </div>
+
+  <!-- SAVED ACTIVITY DRAFTS -->
+  <div id="activityDraftList" class="activity-draft-list">
+    <div class="empty-state">
+      <p>No activities added yet.</p>
+      <small>
+        Start by adding the activities that will help you achieve this goal.
+      </small>
+    </div>
+  </div>
+
+  <!-- ACTIVITY EDITOR -->
+  <div class="activity-editor panel">
+
+    <div class="activity-editor-heading">
+      <div>
+        <span class="eyebrow gold-text">GOAL PLANNING</span>
+        <h3 id="activityEditorHeading">Add an Activity</h3>
+        <p>Define what you will do and how often you will do it.</p>
+      </div>
+
+      <div class="activity-editor-icon">
+        <i data-lucide="list-checks"></i>
+      </div>
+    </div>
+
+    <div class="form-grid">
+
+      <!-- ACTIVITY TYPE -->
+      <div class="field full">
+        <label for="activityType">Activity type</label>
+
+        <select id="activityType">
+          <option value="standard">General activity</option>
+          <option value="book">Book reading</option>
+        </select>
+      </div>
+
+      <!-- BOOK DETAILS -->
+      <div id="bookActivityFields" class="field full" hidden>
+
+        <div class="activity-subsection">
+          <h4>Book details</h4>
+          <p>Set up your reading activity.</p>
+        </div>
 
         <div class="form-grid">
 
-  <div class="field full">
-    <label>Goal title</label>
-    <input
-      id="goalTitle"
-      required
-      placeholder="e.g. Build a successful business">
-  </div>
+          <div class="field">
+            <label for="activityBookAuthor">Book author</label>
+            <input
+              type="text"
+              id="activityBookAuthor"
+              placeholder="e.g. Cal Newport">
+          </div>
 
-  <div class="field">
-    <label>Category</label>
-    <select id="goalCategory">
-      <option>Career</option>
-      <option>Financial</option>
-      <option>Health & Fitness</option>
-      <option>Education</option>
-      <option>Business</option>
-      <option>Relationships</option>
-      <option>Personal Growth</option>
-      <option>Spiritual Growth</option>
-      <option>Other</option>
-    </select>
-  </div>
+          <div class="field">
+            <label for="activityBookPages">Total book pages</label>
+            <input
+              type="number"
+              id="activityBookPages"
+              min="1"
+              step="1"
+              placeholder="e.g. 650">
+          </div>
 
-  <div class="field">
-    <label>Priority</label>
-    <select id="goalPriority">
-      <option>High</option>
-      <option>Medium</option>
-      <option>Low</option>
-    </select>
-  </div>
+        </div>
 
-  <div class="field full">
-    <label>Why is this important?</label>
-    <textarea
-      id="goalWhy"
-      placeholder="Describe why you want to achieve this..."></textarea>
+        <small class="field-hint">
+          Ascend will distribute your reading target across your
+          selected reading days and goal period.
+        </small>
+
+      </div>
+
+      <!-- ACTIVITY NAME -->
+      <div class="field full">
+        <label for="activityTitle">Activity name</label>
+
+        <input
+          type="text"
+          id="activityTitle"
+          placeholder="e.g. Read 20 pages of Deep Work">
+      </div>
+
+      <!-- FREQUENCY -->
+      <div class="field full">
+        <label for="activityFrequency">Activity schedule</label>
+
+        <select id="activityFrequency">
+          <option value="daily">Daily</option>
+          <option value="weekdays">Selected days of the week</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+          <option value="interval">Every few days</option>
+          <option value="once">One-time activity</option>
+          <option value="event">Flexible / Whenever possible</option>
+        </select>
+      </div>
+
+      <!-- WEEKDAYS -->
+      <div class="field full" id="activityWeekdaysField" hidden>
+        <label>Select your working days</label>
+
+        <div class="weekday-options">
+          <label><input type="checkbox" name="activityWeekdays" value="1"> Mon</label>
+          <label><input type="checkbox" name="activityWeekdays" value="2"> Tue</label>
+          <label><input type="checkbox" name="activityWeekdays" value="3"> Wed</label>
+          <label><input type="checkbox" name="activityWeekdays" value="4"> Thu</label>
+          <label><input type="checkbox" name="activityWeekdays" value="5"> Fri</label>
+          <label><input type="checkbox" name="activityWeekdays" value="6"> Sat</label>
+          <label><input type="checkbox" name="activityWeekdays" value="0"> Sun</label>
+        </div>
+      </div>
+
+      <!-- INTERVAL -->
+      <div class="field full" id="activityIntervalField" hidden>
+        <label for="activityInterval">Repeat every how many days?</label>
+
+        <input
+          type="number"
+          id="activityInterval"
+          min="1"
+          value="2">
+      </div>
+
+      <!-- ONE-TIME DATE -->
+      <div class="field full" id="activityDateField" hidden>
+        <label for="activityScheduledDate">Scheduled date</label>
+
+        <input type="date" id="activityScheduledDate">
+      </div>
+
+      <!-- MEASUREMENT -->
+      <div class="field full">
+        <label for="activityMeasurement">How will you measure progress?</label>
+
+        <select id="activityMeasurement">
+          <option value="completion">Completion (Done / Not Done)</option>
+          <option value="count">Number of times</option>
+          <option value="duration">Duration (minutes / hours)</option>
+          <option value="quantity">Quantity (pages, chapters, questions, etc.)</option>
+          <option value="amount">Money amount</option>
+        </select>
+      </div>
+
+      <!-- TARGET AND UNIT -->
+      <div class="field">
+        <label for="activityTarget">Target</label>
+
+        <input
+          type="number"
+          id="activityTarget"
+          min="0"
+          step="any"
+          placeholder="e.g. 20">
+      </div>
+
+      <div class="field">
+        <label for="activityUnit">Measurement unit</label>
+
+        <input
+          type="text"
+          id="activityUnit"
+          placeholder="e.g. pages, minutes, KSh">
+      </div>
+
+    </div>
+
+    <div class="activity-editor-footer">
+
+      <small>
+        <i data-lucide="info"></i>
+        You can add more activities to this goal.
+      </small>
+
+      <button type="button" id="addActivityBtn" class="primary-btn">
+        <i data-lucide="plus"></i>
+        Add Activity
+      </button>
+
+    </div>
+
   </div>
 
 </div>
 
-            <button class="primary-btn" type="submit">
+<!-- END GOAL ACTIVITIES BUILDER -->
+
+
+
+            <button class="primary-btn" id="saveGoalBtn" type="submit" hidden>
               <i data-lucide="plus"></i>
               Add yearly goal
             </button>

@@ -2303,3 +2303,398 @@ body.dark .day.selected {
 .goal-image-clickable {
   cursor: pointer;
 }
+
+/* =========================================
+   ASCEND — ACTIVITY BUILDER
+   MATCHES THE MAIN APP THEME
+========================================= */
+
+.activity-builder-section {
+  width: 100%;
+  margin: 24px 0;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+/* Section heading */
+
+.activity-builder-section .section-heading {
+  margin: 0 0 22px;
+  align-items: flex-start;
+}
+
+.activity-builder-section .section-heading h3 {
+  color: var(--navy);
+  font-size: 17px;
+  margin-bottom: 6px;
+}
+
+.activity-builder-section .section-heading p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* Activity draft list */
+
+.activity-draft-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.activity-draft-list .empty-state {
+  grid-column: 1 / -1;
+  padding: 25px 15px;
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  border-radius: 11px;
+  text-align: center;
+}
+
+.activity-draft-list .empty-state p {
+  color: var(--text);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.activity-draft-list .empty-state small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Activity cards */
+
+.activity-draft-card {
+  min-width: 0;
+  padding: 17px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+}
+
+.activity-draft-card strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.activity-draft-card p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+
+.activity-draft-card button {
+  padding: 7px 11px;
+  margin-right: 7px;
+  border: 1px solid rgba(196, 155, 80, .3);
+  border-radius: 7px;
+  background: var(--gold-light);
+  color: #9b7535;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.activity-draft-card button:hover {
+  background: var(--gold);
+  color: white;
+}
+
+/* Activity editor */
+
+.activity-editor {
+  width: 100%;
+  margin-top: 20px;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.activity-editor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 24px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.activity-editor-heading h3 {
+  margin: 7px 0;
+  color: var(--text);
+  font-family: 'Playfair Display', serif;
+  font-size: 20px;
+}
+
+.activity-editor-heading p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.activity-editor-icon {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  background: var(--gold-light);
+  border: 1px solid rgba(196, 155, 80, .2);
+  border-radius: 11px;
+}
+
+.activity-editor-icon i,
+.activity-editor-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* Form layout */
+
+.activity-editor .form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.activity-editor .field {
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.activity-editor .field.full {
+  grid-column: 1 / -1;
+}
+
+.activity-editor .field label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.activity-editor input,
+.activity-editor select {
+  width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  padding: 11px 13px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.activity-editor input:focus,
+.activity-editor select:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(196, 155, 80, .10);
+}
+
+/* Dropdown options */
+
+.activity-editor select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* Book-specific fields and other subsections */
+
+.activity-subsection {
+  margin-bottom: 17px;
+}
+
+.activity-subsection h4 {
+  color: var(--text);
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+
+.activity-subsection p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+/* Weekday selection */
+
+.activity-editor .weekday-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.activity-editor .weekday-options label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  margin: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.activity-editor .weekday-options input {
+  width: auto;
+  min-height: auto;
+  accent-color: var(--gold);
+}
+
+/* Editor footer */
+
+.activity-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 15px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.activity-editor-footer small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.activity-editor-footer small i {
+  width: 15px;
+  height: 15px;
+  color: var(--gold);
+}
+
+.activity-editor-footer .primary-btn {
+  width: auto;
+  margin: 0;
+}
+
+/* Add activity button */
+
+#addActivityBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 43px;
+  padding: 11px 18px;
+  background: var(--navy);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  transition: .2s;
+}
+
+#addActivityBtn:hover {
+  background: var(--gold);
+  color: var(--navy);
+}
+
+/* Dark mode compatibility */
+
+body.dark .activity-builder-section .section-heading h3 {
+  color: #e5c487;
+}
+
+body.dark .activity-editor-heading h3,
+body.dark .activity-subsection h4 {
+  color: var(--text);
+}
+
+/* Responsive */
+
+@media (max-width: 650px) {
+  .activity-builder-section {
+    padding: 17px;
+  }
+
+  .activity-editor {
+    padding: 17px;
+  }
+
+  .activity-draft-list {
+    grid-template-columns: 1fr;
+  }
+
+  .activity-editor .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .activity-editor .field.full {
+    grid-column: auto;
+  }
+
+  .activity-editor-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .activity-editor-footer .primary-btn,
+  #addActivityBtn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .activity-editor-heading h3 {
+    font-size: 18px;
+  }
+}
+#addActivityBtn {
+  width: auto;
+  min-width: 140px;
+  padding: 11px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  background: var(--navy);
+  color: #fff;
+  border: 1px solid var(--navy);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all .2s ease;
+}
+
+#addActivityBtn:hover {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+#addActivityBtn:active {
+  transform: translateY(0);
+}

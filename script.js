@@ -309,34 +309,68 @@ function dailyCompletion(tasks) {
 function getMonthlyProgress(objective) {
   if (!objective.target || objective.target <= 0) return 0;
 
-  const achieved = data.daily
-    .filter(task => task.monthlyId === objective.id)
-    .reduce(
-      (sum, task) => sum + Number(task.achieved || 0),
-      0
-    );
+  let achieved = 0;
+
+  if (objective.trackingMode === "direct") {
+    achieved = Number(objective.achieved || 0);
+  } else {
+    achieved = data.daily
+      .filter(task => task.monthlyId === objective.id)
+      .reduce(
+        (sum, task) => sum + Number(task.achieved || 0),
+        0
+      );
+  }
 
   return Math.min(
     100,
     Math.round(achieved / objective.target * 100)
   );
 }
-
 function getGoalProgress(goalId) {
+
   const objectives = data.monthly.filter(
     item => item.goalId === goalId
   );
 
-  if (!objectives.length) return 0;
+  // Monthly objectives determine progress
+  // for monthly-only and monthly + daily goals.
+  if (objectives.length) {
 
-  return Math.round(
-    objectives.reduce(
-      (sum, item) => sum + getMonthlyProgress(item),
-      0
-    ) / objectives.length
+    return Math.round(
+      objectives.reduce(
+        (sum, item) => sum + getMonthlyProgress(item),
+        0
+      ) / objectives.length
+    );
+
+  }
+
+  // Daily-only goals calculate progress
+  // directly from their linked daily tasks.
+  const tasks = data.daily.filter(
+    task => task.goalId === goalId
+  );
+
+  if (!tasks.length) return 0;
+
+  const totalTarget = tasks.reduce(
+    (sum, task) => sum + Number(task.target || 0),
+    0
+  );
+
+  const totalAchieved = tasks.reduce(
+    (sum, task) => sum + Number(task.achieved || 0),
+    0
+  );
+
+  if (totalTarget <= 0) return 0;
+
+  return Math.min(
+    100,
+    Math.round(totalAchieved / totalTarget * 100)
   );
 }
-
 function getOverallProgress() {
   if (!data.goals.length) return 0;
 
@@ -507,43 +541,1146 @@ function initializeGoalImagePreview() {
 // =====================================
 // PART 2: YEARLY GOALS
 // =====================================
+// =====================================
+// BIBLE READING PLAN GENERATOR
+// =====================================
 
-function initializeGoals() {
+const BIBLE_BOOKS = [
+  ["Genesis", 50],
+  ["Exodus", 40],
+  ["Leviticus", 27],
+  ["Numbers", 36],
+  ["Deuteronomy", 34],
+  ["Joshua", 24],
+  ["Judges", 21],
+  ["Ruth", 4],
+  ["1 Samuel", 31],
+  ["2 Samuel", 24],
+  ["1 Kings", 22],
+  ["2 Kings", 25],
+  ["1 Chronicles", 29],
+  ["2 Chronicles", 36],
+  ["Ezra", 10],
+  ["Nehemiah", 13],
+  ["Esther", 10],
+  ["Job", 42],
+  ["Psalms", 150],
+  ["Proverbs", 31],
+  ["Ecclesiastes", 12],
+  ["Song of Solomon", 8],
+  ["Isaiah", 66],
+  ["Jeremiah", 52],
+  ["Lamentations", 5],
+  ["Ezekiel", 48],
+  ["Daniel", 12],
+  ["Hosea", 14],
+  ["Joel", 3],
+  ["Amos", 9],
+  ["Obadiah", 1],
+  ["Jonah", 4],
+  ["Micah", 7],
+  ["Nahum", 3],
+  ["Habakkuk", 3],
+  ["Zephaniah", 3],
+  ["Haggai", 2],
+  ["Zechariah", 14],
+  ["Malachi", 4],
+  ["Matthew", 28],
+  ["Mark", 16],
+  ["Luke", 24],
+  ["John", 21],
+  ["Acts", 28],
+  ["Romans", 16],
+  ["1 Corinthians", 16],
+  ["2 Corinthians", 13],
+  ["Galatians", 6],
+  ["Ephesians", 6],
+  ["Philippians", 4],
+  ["Colossians", 4],
+  ["1 Thessalonians", 5],
+  ["2 Thessalonians", 3],
+  ["1 Timothy", 6],
+  ["2 Timothy", 4],
+  ["Titus", 3],
+  ["Philemon", 1],
+  ["Hebrews", 13],
+  ["James", 5],
+  ["1 Peter", 5],
+  ["2 Peter", 3],
+  ["1 John", 5],
+  ["2 John", 1],
+  ["3 John", 1],
+  ["Jude", 1],
+  ["Revelation", 22]
+];
 
-  $("goalForm").addEventListener("submit", async event => {
-    event.preventDefault();
+const BIBLE_CHAPTERS = BIBLE_BOOKS.reduce(
+  (total, book) => total + book[1],
+  0
+);
 
-    const title = $("goalTitle").value.trim();
+function bibleChapterLabel(chapterNumber) {
+  let remaining = chapterNumber;
 
-    if (!title) {
-      toast("Please enter a goal.");
+  for (const [book, chapters] of BIBLE_BOOKS) {
+    if (remaining <= chapters) {
+      return `${book} ${remaining}`;
+    }
+
+    remaining -= chapters;
+  }
+
+  return "";
+}
+
+function bibleRangeTitle(start, end) {
+  const first = bibleChapterLabel(start);
+  const last = bibleChapterLabel(end);
+
+  return first === last
+    ? `Read ${first}`
+    : `Read ${first} – ${last}`;
+}
+
+function getPlanDates(startDate, endDate, daysPerWeek) {
+  const weekdayPatterns = {
+    1: [3],
+    2: [2, 5],
+    3: [1, 3, 5],
+    4: [1, 2, 4, 5],
+    5: [1, 2, 3, 4, 5],
+    6: [1, 2, 3, 4, 5, 6],
+    7: [0, 1, 2, 3, 4, 5, 6]
+  };
+
+  const allowedDays = weekdayPatterns[daysPerWeek] || weekdayPatterns[7];
+
+  const dates = [];
+  const current = new Date(`${startDate}T12:00:00`);
+  const end = new Date(`${endDate}T12:00:00`);
+
+  while (current <= end) {
+    if (allowedDays.includes(current.getDay())) {
+      dates.push(
+        `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, "0")}-${String(current.getDate()).padStart(2, "0")}`
+      );
+    }
+
+    current.setDate(current.getDate() + 1);
+  }
+
+  return dates;
+}
+
+async function loadBibleChapterWeights() {
+  if (window.bibleChapterWeights) {
+    return window.bibleChapterWeights;
+  }
+
+  const response = await fetch("./Chapters.csv");
+
+  if (!response.ok) {
+    throw new Error("Could not load Chapters.csv. Check that it is in the project folder.");
+  }
+
+  const csvText = await response.text();
+
+  const lines = csvText.trim().split(/\r?\n/);
+
+  const headers = lines[0]
+    .split(/[\t,]/)
+    .map(value => value.trim());
+
+  const bookIndex = headers.indexOf("BookID");
+  const chapterIndex = headers.indexOf("Chapter");
+  const readingTimeIndex = headers.indexOf("ReadingTimeInSecondsKjvScourby");
+
+  if (bookIndex === -1 || chapterIndex === -1 || readingTimeIndex === -1) {
+    throw new Error("Chapters.csv is missing the required columns.");
+  }
+
+  const weights = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const columns = lines[i].split(/[\t,]/).map(value => value.trim());
+
+    const bookId = Number(columns[bookIndex]);
+    const chapter = Number(columns[chapterIndex]);
+    const readingTime = Number(columns[readingTimeIndex]);
+
+    if (
+      !Number.isInteger(bookId) ||
+      !Number.isInteger(chapter) ||
+      !Number.isFinite(readingTime) ||
+      readingTime <= 0
+    ) {
+      throw new Error(`Invalid Bible chapter data on CSV row ${i + 1}.`);
+    }
+
+    weights.push({
+      bookId,
+      chapter,
+      weight: readingTime
+    });
+  }
+
+  if (weights.length !== 1189) {
+    throw new Error(
+      `Expected 1189 Bible chapters but found ${weights.length}.`
+    );
+  }
+
+  window.bibleChapterWeights = weights;
+
+  return weights;
+}
+
+function splitBibleChaptersByWorkload(
+  chapterWeights,
+  partWeights
+) {
+  const totalChapters = chapterWeights.length;
+  const numberOfParts = partWeights.length;
+
+  if (!totalChapters || !numberOfParts) {
+    throw new Error("Chapter data or reading periods are empty.");
+  }
+
+  if (numberOfParts > totalChapters) {
+    throw new Error(
+      "There are more reading periods than Bible chapters."
+    );
+  }
+
+  const weights = chapterWeights.map(item =>
+    typeof item === "number" ? item : item.weight
+  );
+
+  if (weights.some(weight => !Number.isFinite(weight) || weight <= 0)) {
+    throw new Error("Invalid chapter reading-time weights.");
+  }
+
+  if (partWeights.some(weight => !Number.isFinite(weight) || weight <= 0)) {
+    throw new Error("Invalid reading-period weights.");
+  }
+
+  const allocations = [];
+  let chapterCursor = 0;
+  let remainingWorkload = weights.reduce(
+    (sum, weight) => sum + weight,
+    0
+  );
+
+  let remainingPartWeight = partWeights.reduce(
+    (sum, weight) => sum + weight,
+    0
+  );
+
+  for (let i = 0; i < numberOfParts; i++) {
+    const remainingParts = numberOfParts - i;
+
+    if (remainingParts === 1) {
+      allocations.push(totalChapters - chapterCursor);
+      break;
+    }
+
+    const targetWorkload =
+      remainingWorkload *
+      partWeights[i] /
+      remainingPartWeight;
+
+    const minimumRemainingChapters = remainingParts - 1;
+    const maximumEnd = totalChapters - minimumRemainingChapters;
+
+    let bestEnd = chapterCursor + 1;
+    let currentWorkload = 0;
+    let bestDifference = Infinity;
+
+    for (
+      let end = chapterCursor + 1;
+      end <= maximumEnd;
+      end++
+    ) {
+      currentWorkload += weights[end - 1];
+
+      const difference = Math.abs(
+        currentWorkload - targetWorkload
+      );
+
+      if (difference < bestDifference) {
+        bestDifference = difference;
+        bestEnd = end;
+      } else if (currentWorkload > targetWorkload) {
+        break;
+      }
+    }
+
+    const allocatedWorkload = weights
+      .slice(chapterCursor, bestEnd)
+      .reduce((sum, weight) => sum + weight, 0);
+
+    allocations.push(bestEnd - chapterCursor);
+
+    chapterCursor = bestEnd;
+    remainingWorkload -= allocatedWorkload;
+    remainingPartWeight -= partWeights[i];
+  }
+
+  return allocations;
+}
+
+function createBibleMonthlyObjective(goal, month, start, end, trackingMode) {
+  const objective = {
+    id: uid(),
+    month: month,
+    goalId: goal.id,
+    title: `Read Bible: ${bibleRangeTitle(start, end).replace("Read ", "")}`,
+    target: end - start + 1,
+    unit: "chapters",
+    achieved: 0,
+    trackingMode: trackingMode,
+    generated: true,
+    createdAt: new Date().toISOString()
+  };
+
+  data.monthly.push(objective);
+
+  return objective;
+}
+
+async function generateBiblePlan(goal) {
+  const startDate = goal.startDate;
+  const endDate = goal.endDate;
+
+  if (!startDate || !endDate || endDate < startDate) {
+    throw new Error("Please check the goal dates.");
+  }
+
+  if (
+    Number(startDate.slice(0, 4)) !== selectedYear ||
+    Number(endDate.slice(0, 4)) !== selectedYear
+  ) {
+    throw new Error(
+      `For now, both dates must be within ${selectedYear}.`
+    );
+  }
+
+  if (BIBLE_CHAPTERS !== 1189) {
+    throw new Error("Bible chapter data validation failed.");
+  }
+
+  // LOAD CHAPTER READING-TIME DATA
+  const chapterWeights = await loadBibleChapterWeights();
+
+  if (chapterWeights.length !== BIBLE_CHAPTERS) {
+    throw new Error("Incorrect number of Bible chapter weights.");
+  }
+
+  let chapterCursor = 1;
+
+  // =====================================
+  // MONTHLY-ONLY PLAN
+  // =====================================
+
+  if (goal.commitment === "monthly") {
+    const months = [];
+
+    const start = new Date(`${startDate}T12:00:00`);
+    const end = new Date(`${endDate}T12:00:00`);
+
+    for (
+      let month = new Date(
+        start.getFullYear(),
+        start.getMonth(),
+        1,
+        12
+      );
+      month <= end;
+      month.setMonth(month.getMonth() + 1)
+    ) {
+      const monthStart = new Date(
+        Math.max(
+          start.getTime(),
+          new Date(
+            month.getFullYear(),
+            month.getMonth(),
+            1,
+            12
+          ).getTime()
+        )
+      );
+
+      const monthEnd = new Date(
+        Math.min(
+          end.getTime(),
+          new Date(
+            month.getFullYear(),
+            month.getMonth() + 1,
+            0,
+            12
+          ).getTime()
+        )
+      );
+
+      const days = Math.round(
+        (monthEnd - monthStart) / 86400000
+      ) + 1;
+
+      months.push({
+        month: month.getMonth(),
+        weight: days
+      });
+    }
+
+    const allocations = splitBibleChaptersByWorkload(
+      chapterWeights,
+      months.map(item => item.weight)
+    );
+
+    months.forEach((item, index) => {
+      const count = allocations[index];
+      const endChapter = chapterCursor + count - 1;
+
+      createBibleMonthlyObjective(
+        goal,
+        item.month,
+        chapterCursor,
+        endChapter,
+        "direct"
+      );
+
+      chapterCursor = endChapter + 1;
+    });
+
+    return;
+  }
+
+  // =====================================
+  // DAILY OR MONTHLY + DAILY PLAN
+  // =====================================
+
+  const dates = getPlanDates(
+    startDate,
+    endDate,
+    goal.daysPerWeek
+  );
+
+  if (!dates.length) {
+    throw new Error(
+      "No working days were found in the selected date range."
+    );
+  }
+
+  const allocations = splitBibleChaptersByWorkload(
+    chapterWeights,
+    dates.map(() => 1)
+  );
+
+  const monthlyObjectives = {};
+
+  dates.forEach((date, index) => {
+    const count = allocations[index];
+
+    if (count === 0) return;
+
+    const endChapter = chapterCursor + count - 1;
+    const month = getMonthFromDate(date);
+
+    let monthlyId = null;
+
+    // CREATE OR UPDATE MONTHLY OBJECTIVES
+    if (goal.commitment === "both") {
+
+      if (!monthlyObjectives[month]) {
+
+        monthlyObjectives[month] =
+          createBibleMonthlyObjective(
+            goal,
+            month,
+            chapterCursor,
+            endChapter,
+            "daily"
+          );
+
+        monthlyObjectives[month].firstChapter =
+          chapterCursor;
+
+      } else {
+
+        const objective = monthlyObjectives[month];
+
+        objective.target += count;
+
+        objective.title =
+          `Read Bible: ${bibleRangeTitle(
+            objective.firstChapter,
+            endChapter
+          ).replace("Read ", "")}`;
+      }
+
+      monthlyId = monthlyObjectives[month].id;
+    }
+
+    // CREATE DAILY OBJECTIVE
+    data.daily.push({
+      id: uid(),
+      goalId: goal.id,
+      monthlyId: monthlyId,
+      date: date,
+      title: bibleRangeTitle(
+        chapterCursor,
+        endChapter
+      ),
+      target: count,
+      achieved: 0,
+      unit: "chapters",
+      generated: true,
+      createdAt: new Date().toISOString()
+    });
+
+    chapterCursor = endChapter + 1;
+  });
+
+  // FINAL VALIDATION
+  if (chapterCursor !== BIBLE_CHAPTERS + 1) {
+    throw new Error(
+      "Bible schedule validation failed. Not all chapters were allocated."
+    );
+  }
+}
+// =====================================
+// GENERATE MONTHLY BOOK READING PLAN
+// =====================================
+
+async function generateBookReadingPlan(goal, specificData) {
+
+  const books = specificData.books || [];
+
+  if (books.length === 0) {
+    throw new Error("Please add at least one book.");
+  }
+
+  const start = new Date(`${goal.startDate}T00:00:00`);
+  const end = new Date(`${goal.endDate}T00:00:00`);
+
+  const availableMonths =
+    (end.getFullYear() - start.getFullYear()) * 12 +
+    (end.getMonth() - start.getMonth()) + 1;
+
+  if (books.length > availableMonths) {
+    throw new Error(
+      `You have ${availableMonths} months available, but entered ${books.length} books.`
+    );
+  }
+
+  const validBooks = books.map(book => ({
+    title: book.title.trim(),
+    author: book.author.trim(),
+    pages: Math.round(Number(book.pages))
+  }));
+
+  if (validBooks.some(book =>
+    !book.title || !Number.isFinite(book.pages) || book.pages <= 0
+  )) {
+    throw new Error("Please enter a valid title and page count for every book.");
+  }
+
+  goal.bookPlan = true;
+  goal.books = validBooks;
+
+  validBooks.forEach((book, index) => {
+
+    // Assign one book to each consecutive month.
+    const monthStart = new Date(
+      start.getFullYear(),
+      start.getMonth() + index,
+      1
+    );
+
+    const monthEnd = new Date(
+      monthStart.getFullYear(),
+      monthStart.getMonth() + 1,
+      0
+    );
+
+    // Respect the actual goal start and end dates.
+    const readingStart = new Date(
+      Math.max(monthStart.getTime(), start.getTime())
+    );
+
+    const readingEnd = new Date(
+      Math.min(monthEnd.getTime(), end.getTime())
+    );
+
+    const readingDays = [];
+
+    for (
+      let date = new Date(readingStart);
+      date <= readingEnd;
+      date.setDate(date.getDate() + 1)
+    ) {
+      readingDays.push(new Date(date));
+    }
+
+    if (readingDays.length === 0) {
+      throw new Error(`No reading days available for ${book.title}.`);
+    }
+
+    // Create the monthly objective.
+    const monthlyObjective = {
+      id: uid(),
+      month: monthStart.getMonth(),
+      year: monthStart.getFullYear(),
+      goalId: goal.id,
+      title: `Finish reading: ${book.title}`,
+      target: book.pages,
+      unit: "pages",
+      achieved: 0,
+      trackingMode: "daily",
+      generated: true
+    };
+
+    data.monthly.push(monthlyObjective);
+
+    // Divide the book's pages evenly across available reading days.
+    const pagesPerDay = Math.floor(book.pages / readingDays.length);
+    const extraPages = book.pages % readingDays.length;
+
+    readingDays.forEach((date, dayIndex) => {
+
+      const dailyTarget =
+        pagesPerDay + (dayIndex < extraPages ? 1 : 0);
+
+      const dateKey = [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0")
+      ].join("-");
+
+      data.daily.push({
+        id: uid(),
+        goalId: goal.id,
+        monthlyId: monthlyObjective.id,
+        date: dateKey,
+        title: `Read ${book.title}`,
+        target: dailyTarget,
+        achieved: 0,
+        unit: "pages",
+        generated: true
+      });
+
+    });
+
+  });
+}
+// =====================================
+// ASCEND ACTIVITY-BASED PLAN GENERATOR
+// =====================================
+
+function getActivityDates(activity, goal) {
+  const start = new Date(`${goal.startDate}T12:00:00`);
+  const end = new Date(`${goal.endDate}T12:00:00`);
+  const dates = [];
+
+  if (activity.frequency === "event") return dates;
+
+  if (activity.frequency === "once") {
+    const date = activity.scheduledDate;
+    return date && date >= goal.startDate && date <= goal.endDate
+      ? [date]
+      : [];
+  }
+
+  for (
+    let current = new Date(start);
+    current <= end;
+    current.setDate(current.getDate() + 1)
+  ) {
+    const date = [
+      current.getFullYear(),
+      String(current.getMonth() + 1).padStart(2, "0"),
+      String(current.getDate()).padStart(2, "0")
+    ].join("-");
+
+    const day = current.getDay();
+    const elapsed = Math.round(
+      (current.getTime() - start.getTime()) / 86400000
+    );
+
+    let scheduled = false;
+
+    switch (activity.frequency) {
+      case "daily":
+        scheduled = true;
+        break;
+
+      case "weekdays":
+        scheduled = (activity.weekdays || []).includes(day);
+        break;
+
+      case "weekly":
+        scheduled = elapsed % 7 === 0;
+        break;
+
+      case "monthly":
+        scheduled = current.getDate() === start.getDate();
+        break;
+
+      case "interval":
+        scheduled = elapsed % Number(activity.intervalDays) === 0;
+        break;
+    }
+
+    if (scheduled) dates.push(date);
+  }
+
+  return dates;
+}
+
+function getActivityMonthKey(date) {
+  return Number(date.slice(5, 7)) - 1;
+}
+
+function createActivityMonthlyObjective(goal, activity, month, target, trackingMode) {
+  const objective = {
+    id: uid(),
+    goalId: goal.id,
+    activityId: activity.id,
+    activityTitle: activity.title,
+    month,
+    title: activity.title,
+    target,
+    achieved: 0,
+    unit: activity.unit,
+    trackingMode,
+    generated: true,
+    createdAt: new Date().toISOString()
+  };
+
+  data.monthly.push(objective);
+
+  return objective;
+}
+
+function generateActivityPlan(goal, activity) {
+  const dates = getActivityDates(activity, goal);
+
+  if (!dates.length) return;
+
+  const monthlyObjectives = {};
+  const totalTarget = Number(activity.target);
+
+  // TOTAL TARGET: e.g. save KSh 90,000
+  if (activity.targetMode === "total") {
+    const monthlyDates = {};
+
+    dates.forEach(date => {
+      const month = getActivityMonthKey(date);
+      if (!monthlyDates[month]) monthlyDates[month] = [];
+      monthlyDates[month].push(date);
+    });
+
+    const totalOccurrences = dates.length;
+    let allocated = 0;
+
+    const monthlyTargets = {};
+
+    Object.entries(monthlyDates).forEach(([month, monthDates], index, entries) => {
+      const target = index === entries.length - 1
+        ? totalTarget - allocated
+        : Math.round(totalTarget * monthDates.length / totalOccurrences * 100) / 100;
+
+      monthlyTargets[month] = target;
+      allocated += target;
+    });
+
+    if (goal.commitment === "monthly") {
+      Object.entries(monthlyTargets).forEach(([month, target]) => {
+        createActivityMonthlyObjective(
+          goal, activity, Number(month), target, "direct"
+        );
+      });
+
       return;
     }
 
-    const goal = {
-      id: uid(),
-      title: title,
-      category: $("goalCategory").value,
-      priority: $("goalPriority").value,
-      why: $("goalWhy").value.trim(),
-      createdAt: new Date().toISOString()
-    };
+    let dailyAllocated = 0;
 
-    try {
-      data.goals.push(goal);
+    dates.forEach((date, index) => {
+      const month = getActivityMonthKey(date);
+      const monthDates = monthlyDates[month];
 
-      await save();
+      const monthlyTarget = monthlyTargets[month];
+      const dailyTarget = index === dates.length - 1
+        ? totalTarget - dailyAllocated
+        : Math.round((totalTarget / totalOccurrences) * 100) / 100;
 
-      event.target.reset();
+      dailyAllocated += dailyTarget;
 
-      toast("Your yearly goal has been added!");
+      let monthlyId = null;
 
-    } catch (error) {
-      console.error("Goal creation error:", error);
-      toast("Unable to add goal. Please try again.");
+      if (goal.commitment === "both") {
+        if (!monthlyObjectives[month]) {
+          monthlyObjectives[month] = createActivityMonthlyObjective(
+            goal,
+            activity,
+            month,
+            monthlyTarget,
+            "daily"
+          );
+        }
+
+        monthlyId = monthlyObjectives[month].id;
+      }
+
+      data.daily.push({
+        id: uid(),
+        goalId: goal.id,
+        activityId: activity.id,
+        activityTitle: activity.title,
+        monthlyId,
+        date,
+        title: activity.title,
+        target: dailyTarget,
+        achieved: 0,
+        unit: activity.unit,
+        generated: true,
+        createdAt: new Date().toISOString()
+      });
+    });
+
+    return;
+  }
+
+  // RECURRING ACTIVITY TARGETS
+  if (goal.commitment === "monthly") {
+    const monthlyTotals = {};
+
+    dates.forEach(date => {
+      const month = getActivityMonthKey(date);
+      monthlyTotals[month] =
+        (monthlyTotals[month] || 0) + Number(activity.target);
+    });
+
+    Object.entries(monthlyTotals).forEach(([month, target]) => {
+      createActivityMonthlyObjective(
+        goal, activity, Number(month), target, "direct"
+      );
+    });
+
+    return;
+  }
+
+  dates.forEach(date => {
+    const month = getActivityMonthKey(date);
+    const target = Number(activity.target);
+    let monthlyId = null;
+
+    if (goal.commitment === "both") {
+      if (!monthlyObjectives[month]) {
+        monthlyObjectives[month] = createActivityMonthlyObjective(
+          goal, activity, month, target, "daily"
+        );
+      } else {
+        monthlyObjectives[month].target += target;
+      }
+
+      monthlyId = monthlyObjectives[month].id;
     }
-  });
 
+    data.daily.push({
+      id: uid(),
+      goalId: goal.id,
+      activityId: activity.id,
+      activityTitle: activity.title,
+      monthlyId,
+      date,
+      title: activity.title,
+      target,
+      achieved: 0,
+      unit: activity.unit,
+      generated: true,
+      createdAt: new Date().toISOString()
+    });
+  });
+}
+
+function createSingleGoalActivity(goal, specificData = {}) {
+
+  const target = Number($("goalTarget").value);
+  const unit = $("goalTargetUnit").value.trim();
+  const frequency = $("goalTargetFrequency").value;
+
+  const weekdays = Array.from(
+    document.querySelectorAll(
+      'input[name="goalTargetWeekdays"]:checked'
+    )
+  ).map(input => Number(input.value));
+
+  if (!target || target <= 0) {
+    throw new Error("Please enter a valid goal target.");
+  }
+
+  if (!unit) {
+    throw new Error("Please enter a measurement unit.");
+  }
+
+  if (frequency === "weekdays" && weekdays.length === 0) {
+    throw new Error("Please select your working days.");
+  }
+
+  return {
+    id: uid(),
+    title: goal.title,
+    frequency,
+    weekdays,
+    measurement: "quantity",
+    target,
+    unit,
+    targetMode: "per_occurrence"
+  };
+}
+function initializeGoals() {
+  
+// =====================================
+// ACTIVITIES ADDED BEFORE GOAL SAVING
+// =====================================
+
+let draftActivities = [];
+let editingActivityId = null;
+// SHOW GOAL TARGET ONLY WHEN THERE ARE NO MULTIPLE ACTIVITIES
+$("goalHasMultipleActivities").addEventListener("change", () => {
+
+  const hasMultipleActivities =
+    $("goalHasMultipleActivities").value === "yes";
+
+  $("singleGoalTargetFields").hidden = hasMultipleActivities;
+
+});
+// SHOW SELECTED WEEKDAYS FOR SINGLE GOALS
+$("goalTargetFrequency").addEventListener("change", () => {
+
+  $("goalTargetWeekdaysField").hidden =
+    $("goalTargetFrequency").value !== "weekdays";
+
+});
+function renderActivityDrafts() {
+  const list = $("activityDraftList");
+
+  list.innerHTML = "";
+
+  if (draftActivities.length === 0) {
+    list.innerHTML = `
+      <div class="empty-state">
+        <p>No activities added yet.</p>
+        <small>Add at least one activity to make your goal actionable.</small>
+      </div>
+    `;
+    return;
+  }
+
+  draftActivities.forEach(activity => {
+    const card = document.createElement("div");
+    card.className = "activity-draft-card";
+
+    const title = document.createElement("strong");
+    title.textContent = activity.title;
+
+    const details = document.createElement("p");
+
+    let schedule = activity.frequency;
+
+    if (activity.frequency === "weekdays") {
+      const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      schedule = activity.weekdays.map(day => names[day]).join(", ");
+    }
+
+    if (activity.frequency === "interval") {
+      schedule = `Every ${activity.intervalDays} days`;
+    }
+
+    if (activity.frequency === "once") {
+      schedule = `Once: ${activity.scheduledDate}`;
+    }
+
+    details.textContent =
+      `${schedule} · Target: ${activity.target} ${activity.unit}`;
+
+    const actions = document.createElement("div");
+
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.textContent = "Edit";
+    editButton.dataset.editActivity = activity.id;
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.textContent = "Remove";
+    removeButton.dataset.removeActivity = activity.id;
+
+    actions.append(editButton, removeButton);
+    card.append(title, details, actions);
+    list.appendChild(card);
+  });
+}
+ 
+$("goalForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const title = $("goalTitle").value.trim();
+
+  if (!title) {
+    toast("Please enter a goal.");
+    return;
+  }
+
+  const startDate = $("goalStartDate").value;
+  const endDate = $("goalEndDate").value;
+  const commitment = $("goalCommitment").value;
+  const daysPerWeek = Number($("goalDaysPerWeek").value);
+  const multipleAnswer = $("goalHasMultipleActivities").value;
+
+  if (!startDate || !endDate || endDate < startDate) {
+    toast("Please check your goal dates.");
+    return;
+  }
+
+  if (!multipleAnswer) {
+    toast("Please indicate whether this goal needs multiple activities.");
+    return;
+  }
+
+  if (multipleAnswer === "yes" && draftActivities.length < 2) {
+    toast("Please add at least two activities.");
+    return;
+  }
+
+  const goal = {
+    id: uid(),
+    title,
+    category: $("goalCategory").value,
+    priority: $("goalPriority").value,
+    why: $("goalWhy").value.trim(),
+    startDate,
+    endDate,
+    commitment,
+    daysPerWeek: commitment === "monthly" ? 0 : daysPerWeek,
+    activities: [],
+    generated: false,
+    createdAt: new Date().toISOString()
+  };
+
+
+try {
+  const isBiblePlan = /bible/i.test(goal.title);
+
+  let specificData = {};
+
+  try {
+    specificData = JSON.parse(
+      $("goalSpecificData")?.value || "{}"
+    );
+  } catch (error) {
+    console.warn("Could not read goal-specific answers.", error);
+  }
+
+  const isBookPlan = specificData.planType === "books";
+
+  if (isBiblePlan) {
+
+    await generateBiblePlan(goal);
+    goal.generated = true;
+
+  } else if (isBookPlan) {
+
+    await generateBookReadingPlan(goal, specificData);
+    goal.generated = true;
+
+  } else {
+
+    let activities;
+
+    if (multipleAnswer === "yes") {
+
+      activities = draftActivities.map(activity => ({
+  ...activity,
+  weekdays: [...(activity.weekdays || [])],
+
+  targetMode: activity.measurement === "amount"
+    ? "total"
+    : "per_occurrence"
+}));
+
+    } else {
+
+      activities = [
+        createSingleGoalActivity(goal, specificData)
+      ];
+
+    }
+
+    goal.activities = activities;
+
+    activities.forEach(activity => {
+      generateActivityPlan(goal, activity);
+    });
+
+    goal.generated = true;
+  }
+
+  data.goals.push(goal);
+
+  await save();
+
+  draftActivities = [];
+  editingActivityId = null;
+
+  renderActivityDrafts();
+
+  event.target.reset();
+
+  $("goalCommitment").value = "both";
+  $("goalDaysPerWeek").value = "7";
+  $("goalDaysPerWeekField").hidden = false;
+
+  $("activityBuilderSection").hidden = true;
+
+  toast(
+    isBiblePlan
+      ? "Bible goal and reading schedule created!"
+      : isBookPlan
+        ? "Books and monthly reading schedules created!"
+        : "Goal and activity schedules generated successfully!"
+  );
+
+} catch (error) {
+
+  data.goals = data.goals.filter(item => item.id !== goal.id);
+  data.monthly = data.monthly.filter(item => item.goalId !== goal.id);
+  data.daily = data.daily.filter(item => item.goalId !== goal.id);
+
+  console.error("Goal creation error:", error);
+
+  toast(error.message || "Unable to create goal.");
+}
+
+});
+
+// SHOW OR HIDE DAILY COMMITMENT SETTINGS
+
+function updateCommitmentFields() {
+  const commitment = $("goalCommitment").value;
+
+  $("goalDaysPerWeekField").hidden =
+    commitment === "monthly";
+}
+
+$("goalCommitment").addEventListener(
+  "change",
+  updateCommitmentFields
+);
+
+updateCommitmentFields();
 
   // UPLOAD OR CHANGE YEARLY GOAL IMAGE
 
@@ -683,6 +1820,207 @@ function initializeGoals() {
     toast("Goal deleted successfully!");
 
   });
+// =====================================
+// ADD / EDIT / REMOVE GOAL ACTIVITIES
+// =====================================
+
+$("addActivityBtn").addEventListener("click", () => {
+
+  const title = $("activityTitle").value.trim();
+  const frequency = $("activityFrequency").value;
+  const measurement = $("activityMeasurement").value;
+
+  const weekdays = Array.from(
+    document.querySelectorAll(
+      'input[name="activityWeekdays"]:checked'
+    )
+  ).map(input => Number(input.value));
+
+  const intervalDays = Number($("activityInterval").value);
+  const scheduledDate = $("activityScheduledDate").value;
+
+  const target = measurement === "completion"
+    ? 1
+    : Number($("activityTarget").value);
+
+  const unit = measurement === "completion"
+    ? "completion"
+    : $("activityUnit").value.trim();
+
+  if (!title) {
+    toast("Enter an activity name.");
+    return;
+  }
+
+  if (measurement !== "completion" && (!target || target <= 0)) {
+    toast("Enter a valid activity target.");
+    return;
+  }
+
+  if (measurement !== "completion" && !unit) {
+    toast("Enter the activity measurement unit.");
+    return;
+  }
+
+  if (frequency === "weekdays" && weekdays.length === 0) {
+    toast("Select at least one day.");
+    return;
+  }
+
+  if (frequency === "interval" && intervalDays < 1) {
+    toast("Enter a valid interval.");
+    return;
+  }
+
+  if (frequency === "once" && !scheduledDate) {
+    toast("Select the scheduled date.");
+    return;
+  }
+
+  const activity = {
+    id: editingActivityId || uid(),
+    title,
+    frequency,
+    weekdays,
+    intervalDays: frequency === "interval" ? intervalDays : null,
+    scheduledDate: frequency === "once" ? scheduledDate : null,
+    measurement,
+    target,
+    unit
+  };
+
+  if (editingActivityId) {
+    const index = draftActivities.findIndex(
+      item => item.id === editingActivityId
+    );
+
+    if (index !== -1) {
+      draftActivities[index] = activity;
+    }
+  } else {
+    draftActivities.push(activity);
+  }
+
+  editingActivityId = null;
+
+  $("activityTitle").value = "";
+  $("activityTarget").value = "";
+  $("activityUnit").value = "";
+  $("activityInterval").value = "2";
+  $("activityScheduledDate").value = "";
+
+  document.querySelectorAll(
+    'input[name="activityWeekdays"]'
+  ).forEach(input => input.checked = false);
+
+  $("addActivityBtn").textContent = "+ Add Activity";
+
+  renderActivityDrafts();
+
+  toast("Activity added.");
+});
+
+// Edit or remove activities
+$("activityDraftList").addEventListener("click", event => {
+
+  const editButton = event.target.closest("[data-edit-activity]");
+  const removeButton = event.target.closest("[data-remove-activity]");
+
+  if (editButton) {
+
+    const activity = draftActivities.find(
+      item => item.id === editButton.dataset.editActivity
+    );
+
+    if (!activity) return;
+
+    editingActivityId = activity.id;
+
+    $("activityTitle").value = activity.title;
+    $("activityFrequency").value = activity.frequency;
+    $("activityMeasurement").value = activity.measurement;
+    $("activityTarget").value = activity.target;
+    $("activityUnit").value = activity.unit;
+    $("activityInterval").value = activity.intervalDays || 2;
+    $("activityScheduledDate").value = activity.scheduledDate || "";
+
+    document.querySelectorAll(
+      'input[name="activityWeekdays"]'
+    ).forEach(input => {
+      input.checked = activity.weekdays.includes(Number(input.value));
+    });
+
+    $("activityWeekdaysField").hidden = activity.frequency !== "weekdays";
+    $("activityIntervalField").hidden = activity.frequency !== "interval";
+    $("activityDateField").hidden = activity.frequency !== "once";
+
+    $("addActivityBtn").textContent = "Update Activity";
+
+    $("activityTitle").focus();
+  }
+
+  if (removeButton) {
+
+    const id = removeButton.dataset.removeActivity;
+
+    draftActivities = draftActivities.filter(
+      item => item.id !== id
+    );
+
+    if (editingActivityId === id) {
+      editingActivityId = null;
+      $("addActivityBtn").textContent = "+ Add Activity";
+    }
+
+    renderActivityDrafts();
+  }
+});
+// =====================================
+// SHOW ACTIVITIES ONLY WHEN USER SELECTS YES
+// =====================================
+
+const multipleActivitiesAnswer = $("goalHasMultipleActivities");
+const activityBuilder = $("activityBuilderSection");
+
+if (multipleActivitiesAnswer && activityBuilder) {
+
+    // Always hidden when the form is first opened
+    activityBuilder.hidden = true;
+
+    multipleActivitiesAnswer.addEventListener("change", () => {
+
+        const requiresMultiple = multipleActivitiesAnswer.value === "yes";
+
+        activityBuilder.hidden = !requiresMultiple;
+
+        if (!requiresMultiple) {
+            draftActivities = [];
+            editingActivityId = null;
+
+            $("activityTitle").value = "";
+            $("activityTarget").value = "";
+            $("activityUnit").value = "";
+
+            renderActivityDrafts();
+        }
+
+    });
+}
+// =====================================
+// ACTIVITY EDITOR FIELD CONTROLS
+// =====================================
+
+const activityFrequency = $("activityFrequency");
+
+if (activityFrequency) {
+    activityFrequency.addEventListener("change", () => {
+        const frequency = activityFrequency.value;
+
+        $("activityWeekdaysField").hidden = frequency !== "weekdays";
+        $("activityIntervalField").hidden = frequency !== "interval";
+        $("activityDateField").hidden = frequency !== "once";
+    });
+}
 
 }
 
@@ -960,6 +2298,33 @@ function initializeMonths() {
     toast("Monthly objective deleted!");
   });
 
+  // UPDATE DIRECT MONTHLY ACHIEVEMENT
+
+  $("monthlyList").addEventListener("change", event => {
+
+    const input = event.target.closest(
+      "[data-monthly-achievement]"
+    );
+
+    if (!input) return;
+
+    const objective = data.monthly.find(
+      item => item.id === input.dataset.monthlyAchievement
+    );
+
+    if (!objective) return;
+
+    objective.achieved = Math.min(
+      Number(objective.target),
+      Math.max(0, Number(input.value) || 0)
+    );
+
+    save();
+
+    toast("Monthly achievement updated!");
+
+  });
+
 }
 
 // =====================================
@@ -1050,6 +2415,20 @@ function renderMonths() {
               </div>
 
             </div>
+             ${item.trackingMode === "direct" ? `
+  <div class="field">
+    <label>
+      Amount achieved (${escapeHTML(item.unit)})
+    </label>
+
+    <input
+      type="number"
+      min="0"
+      max="${item.target}"
+      value="${Number(item.achieved || 0)}"
+      data-monthly-achievement="${item.id}">
+  </div>
+` : ""}
 
             <div class="card-footer">
 
@@ -2976,3 +4355,572 @@ document.addEventListener(
   "DOMContentLoaded",
   initializeAuthentication
 );
+// =============================================
+// ASCEND SMART GOAL SUGGESTION ENGINE
+// =============================================
+
+(function initializeSmartGoalSuggestions() {
+
+  const $ = id => document.getElementById(id);
+
+  const category = $("goalCategory");
+  const suggestion = $("goalSuggestion");
+  const suggestionField = $("goalSuggestionField");
+  const customField = $("customGoalField");
+  const customTitle = $("customGoalTitle");
+  const goalTitle = $("goalTitle");
+  const details = $("goalDetailsFields");
+  const questionsContainer = $("goalSpecificQuestions");
+  const questionsFields = $("goalQuestionsFields");
+  const questionsHeading = $("goalQuestionsHeading");
+  const questionsDescription = $("goalQuestionsDescription");
+  const activityBuilder = $("activityBuilderSection");
+  const saveButton = $("saveGoalBtn");
+  const goalForm = $("goalForm");
+
+  if (!category || !suggestion || !goalForm) {
+    console.error("Ascend goal suggestion elements are missing.");
+    return;
+  }
+
+  // ---------------------------------------------
+  // GOAL TEMPLATE LIBRARY
+  // ---------------------------------------------
+
+  const goalTemplates = {
+
+    "Spirituality": [
+      { title: "Read the entire Bible" },
+      { title: "Read the New Testament" },
+      { title: "Complete a Bible study programme" },
+      { title: "Develop a daily prayer routine" },
+      { title: "Memorise scripture" },
+      { title: "Complete a devotional programme" },
+      { title: "Read the Quran" },
+      { title: "Develop a meditation routine" }
+    ],
+
+    "Health & Fitness": [
+      { title: "Lose weight" },
+      { title: "Gain healthy weight" },
+      { title: "Build muscle" },
+      { title: "Improve cardiovascular fitness" },
+      { title: "Run a 5K or 10K" },
+      { title: "Improve my eating habits" },
+      { title: "Improve my sleep routine" },
+      { title: "Quit smoking" }
+    ],
+
+    "Personal Development": [
+  {
+    title: "Read personal development books",
+    bookPlan: true,
+    bookPurpose: "personal"
+  },
+  { title: "Learn a new language" },
+  { title: "Improve my communication skills" },
+  { title: "Develop public speaking skills" },
+  { title: "Build self-discipline" },
+  { title: "Improve time management" },
+  { title: "Develop leadership skills" },
+  { title: "Reduce social media usage" }
+],
+    "Education & Learning": [
+  {
+    title: "Read academic or educational books",
+    bookPlan: true,
+    bookPurpose: "academic"
+  },
+  { title: "Complete a university degree" },
+  { title: "Complete a master's degree" },
+  { title: "Prepare for professional examinations" },
+  { title: "Learn French" },
+  { title: "Learn programming" },
+  { title: "Learn data analysis" },
+  { title: "Complete an online certification" },
+  { title: "Complete my research project or thesis" }
+],
+    "Career & Profession": [
+      { title: "Get a new job" },
+      { title: "Secure a promotion" },
+      { title: "Change careers" },
+      { title: "Obtain a professional licence" },
+      { title: "Build a professional portfolio" },
+      { title: "Apply for international employment" },
+      { title: "Increase my professional income" },
+      { title: "Establish a private practice" }
+    ],
+
+    "Finance & Wealth": [
+      {
+        title: "Save a specific amount of money",
+        questions: [
+          { key: "targetAmount", label: "How much do you want to save? (KSh)", type: "number" },
+          { key: "currentSavings", label: "How much have you already saved? (KSh)", type: "number" },
+          { key: "monthlySaving", label: "How much can you save monthly? (KSh)", type: "number" }
+        ]
+      },
+      {
+        title: "Build an emergency fund",
+        questions: [
+          { key: "targetAmount", label: "Emergency fund target (KSh)", type: "number" },
+          { key: "currentSavings", label: "Current emergency savings (KSh)", type: "number" }
+        ]
+      },
+      {
+        title: "Pay off my debts",
+        questions: [
+          { key: "debtAmount", label: "Total outstanding debt (KSh)", type: "number" },
+          { key: "monthlyPayment", label: "Monthly repayment target (KSh)", type: "number" }
+        ]
+      },
+      { title: "Save for a car" },
+      { title: "Save for land" },
+      { title: "Start investing" },
+      { title: "Build passive income" },
+      { title: "Create a monthly budget" }
+    ],
+
+    "Family": [
+      { title: "Pay school fees", questions: [
+        { key: "student", label: "Student or beneficiary name", type: "text" },
+        { key: "school", label: "School or institution", type: "text" },
+        { key: "totalFees", label: "Total fees required (KSh)", type: "number" },
+        { key: "paidFees", label: "Amount already paid (KSh)", type: "number" },
+        { key: "deadline", label: "Payment deadline", type: "date" },
+        { key: "terms", label: "Number of payment instalments", type: "number" }
+      ] },
+      { title: "Build or improve a family home" },
+      { title: "Support my parents financially" },
+      { title: "Save for my children's education" },
+      { title: "Build a family emergency fund" },
+      { title: "Plan a family holiday" }
+    ],
+
+    "Relationships & Social Life": [
+      { title: "Build meaningful friendships" },
+      { title: "Improve my relationship with my partner" },
+      { title: "Become more socially active" },
+      { title: "Reconnect with old friends" },
+      { title: "Build a professional network" },
+      { title: "Improve my communication in relationships" }
+    ],
+
+    "Business & Entrepreneurship": [
+      { title: "Start a farming business", questions: [
+        { key: "farmingType", label: "Type of farming", type: "select", options: [
+          "Crop farming", "Maize farming", "Wheat farming",
+          "Vegetable farming", "Fruit farming", "Greenhouse farming",
+          "Poultry farming", "Dairy farming", "Beef cattle",
+          "Goat farming", "Sheep farming", "Pig farming",
+          "Fish farming", "Beekeeping", "Mixed farming", "Other"
+        ]},
+        { key: "acres", label: "How many acres do you need or have?", type: "number" },
+        { key: "landStatus", label: "Land arrangement", type: "select", options: [
+          "I own the land", "I will lease land",
+          "I need to buy land", "I am still deciding"
+        ]},
+        { key: "farmLocation", label: "Where will the farm be located?", type: "text" },
+        { key: "productionTarget", label: "What production target do you have?", type: "text" },
+        { key: "startupCapital", label: "Estimated startup capital (KSh)", type: "number" },
+        { key: "availableCapital", label: "Capital currently available (KSh)", type: "number" }
+      ]},
+
+      { title: "Start poultry farming", questions: [
+        { key: "birdType", label: "Type of poultry", type: "select", options: [
+          "Broilers", "Layers", "Indigenous chickens", "Turkeys", "Ducks", "Other"
+        ]},
+        { key: "birdQuantity", label: "How many birds do you plan to start with?", type: "number" },
+        { key: "landStatus", label: "Housing arrangement", type: "select", options: [
+          "Housing already available", "Need to build housing", "Need to rent space"
+        ]},
+        { key: "startupCapital", label: "Estimated startup capital (KSh)", type: "number" },
+        { key: "availableCapital", label: "Current available capital (KSh)", type: "number" }
+      ]},
+
+      { title: "Start dairy farming" },
+      { title: "Establish a greenhouse" },
+      { title: "Start fish farming" },
+      { title: "Start goat or sheep farming" },
+      { title: "Start a retail shop" },
+      { title: "Start an online business" },
+      { title: "Start a transport business" },
+      { title: "Start a restaurant or food business" },
+      { title: "Start a real estate business" },
+      { title: "Register a company" },
+      { title: "Develop a business plan" },
+      { title: "Expand an existing business" },
+      { title: "Increase business revenue" }
+    ],
+
+    "Lifestyle & Recreation": [
+      { title: "Buy a car" },
+      { title: "Buy land", questions: [
+        { key: "location", label: "Preferred location", type: "text" },
+        { key: "acres", label: "How many acres?", type: "number" },
+        { key: "landBudget", label: "Estimated purchase budget (KSh)", type: "number" },
+        { key: "deposit", label: "Current deposit or savings (KSh)", type: "number" }
+      ]},
+      { title: "Build my own house", questions: [
+        { key: "location", label: "Where do you plan to build?", type: "text" },
+        { key: "landStatus", label: "Do you already own land?", type: "select", options: [
+          "Yes", "No", "I plan to purchase land"
+        ]},
+        { key: "houseType", label: "Type of house", type: "select", options: [
+          "Bedsitter", "One bedroom", "Two bedroom",
+          "Three bedroom", "Four or more bedrooms", "Other"
+        ]},
+        { key: "budget", label: "Estimated construction budget (KSh)", type: "number" }
+      ]},
+      { title: "Travel to a new country" },
+      { title: "Visit all counties in Kenya" },
+      { title: "Learn photography" },
+      { title: "Learn to swim" },
+      { title: "Learn a musical instrument" },
+      { title: "Furnish my home" }
+    ],
+
+    "Other": [
+      { title: "Start a community project" },
+      { title: "Start a charity initiative" },
+      { title: "Volunteer regularly" },
+      { title: "Mentor young people" },
+      { title: "Organise a community event" },
+      { title: "Create an environmental project" }
+    ]
+
+  };
+
+  // ---------------------------------------------
+  // SHOW / HIDE GOAL CONFIGURATION
+  // ---------------------------------------------
+
+  function showGoalConfiguration() {
+    details.hidden = false;
+    activityBuilder.hidden = true;
+    saveButton.hidden = false;
+}
+
+  function hideGoalConfiguration() {
+    details.hidden = true;
+    activityBuilder.hidden = true;
+    saveButton.hidden = true;
+    questionsContainer.hidden = true;
+    questionsFields.innerHTML = "";
+  }
+
+  // ---------------------------------------------
+  // RENDER GOAL-SPECIFIC QUESTIONS
+  // ---------------------------------------------
+
+function renderGoalQuestions(template) {
+
+  questionsFields.innerHTML = "";
+
+  const questions = template.questions || [];
+
+  // =====================================
+  // SPECIAL BOOK READING PLAN
+  // =====================================
+
+  if (template.bookPlan === true) {
+
+    questionsHeading.textContent = `Book reading plan`;
+
+    questionsDescription.textContent =
+      template.bookPurpose === "personal"
+        ? "Add the personal development books you want to read. You can add one book or several."
+        : "Add the academic or educational books you want to study. You can add one book or several.";
+
+    const bookList = document.createElement("div");
+    bookList.id = "bookPlanList";
+    bookList.className = "book-plan-list";
+
+    const addBookButton = document.createElement("button");
+    addBookButton.type = "button";
+    addBookButton.textContent = "+ Add another book";
+    addBookButton.className = "secondary-button";
+
+    function addBookRow(book = {}) {
+
+      const row = document.createElement("div");
+      row.className = "book-plan-entry";
+
+      const titleField = document.createElement("div");
+      titleField.className = "field";
+
+      const titleLabel = document.createElement("label");
+      titleLabel.textContent = "Book title";
+
+      const titleInput = document.createElement("input");
+      titleInput.type = "text";
+      titleInput.placeholder = "Enter book title";
+      titleInput.required = true;
+      titleInput.dataset.bookTitle = "true";
+      titleInput.value = book.title || "";
+
+      titleField.append(titleLabel, titleInput);
+
+      const authorField = document.createElement("div");
+      authorField.className = "field";
+
+      const authorLabel = document.createElement("label");
+      authorLabel.textContent = "Author (optional)";
+
+      const authorInput = document.createElement("input");
+      authorInput.type = "text";
+      authorInput.placeholder = "Enter author";
+      authorInput.dataset.bookAuthor = "true";
+      authorInput.value = book.author || "";
+
+      authorField.append(authorLabel, authorInput);
+
+      const pagesField = document.createElement("div");
+      pagesField.className = "field";
+
+      const pagesLabel = document.createElement("label");
+      pagesLabel.textContent = "Total pages";
+
+      const pagesInput = document.createElement("input");
+      pagesInput.type = "number";
+      pagesInput.min = "1";
+      pagesInput.step = "1";
+      pagesInput.placeholder = "e.g. 320";
+      pagesInput.required = true;
+      pagesInput.dataset.bookPages = "true";
+      pagesInput.value = book.pages || "";
+
+      pagesField.append(pagesLabel, pagesInput);
+
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.textContent = "Remove book";
+      removeButton.className = "remove-book-button";
+
+      removeButton.addEventListener("click", () => {
+        row.remove();
+      });
+
+      row.append(
+        titleField,
+        authorField,
+        pagesField,
+        removeButton
+      );
+
+      bookList.appendChild(row);
+    }
+
+    addBookButton.addEventListener("click", () => {
+      addBookRow();
+    });
+
+    addBookRow();
+
+    questionsFields.append(
+      bookList,
+      addBookButton
+    );
+
+    questionsContainer.hidden = false;
+    return;
+  }
+
+  // =====================================
+  // NORMAL GOAL-SPECIFIC QUESTIONS
+  // =====================================
+
+  if (questions.length === 0) {
+    questionsContainer.hidden = true;
+    return;
+  }
+
+  questionsHeading.textContent = `Details for: ${template.title}`;
+
+  questionsDescription.textContent =
+    "These details help Ascend understand your target and organise your activities.";
+
+  questions.forEach(question => {
+
+    const field = document.createElement("div");
+    field.className = "field";
+
+    const label = document.createElement("label");
+    label.textContent = question.label;
+
+    const input = question.type === "select"
+      ? document.createElement("select")
+      : document.createElement("input");
+
+    if (question.type === "select") {
+
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Select an option";
+      input.appendChild(placeholder);
+
+      question.options.forEach(optionText => {
+        const option = document.createElement("option");
+        option.value = optionText;
+        option.textContent = optionText;
+        input.appendChild(option);
+      });
+
+    } else {
+
+      input.type = question.type || "text";
+
+      if (input.type === "number") {
+        input.min = "0";
+        input.step = "any";
+      }
+    }
+
+    input.dataset.goalQuestion = question.key;
+    input.id = `goalQuestion_${question.key}`;
+
+    label.htmlFor = input.id;
+
+    field.append(label, input);
+    questionsFields.appendChild(field);
+  });
+
+  questionsContainer.hidden = false;
+}
+
+
+  // ---------------------------------------------
+  // LIFE AREA SELECTED
+  // ---------------------------------------------
+
+  category.addEventListener("change", () => {
+
+    suggestion.innerHTML = `
+      <option value="">Choose a suggested goal</option>
+    `;
+
+    const templates = goalTemplates[category.value] || [];
+
+    templates.forEach((template, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = template.title;
+      suggestion.appendChild(option);
+    });
+
+    const customOption = document.createElement("option");
+    customOption.value = "custom";
+    customOption.textContent = "+ Create my own goal";
+    suggestion.appendChild(customOption);
+
+    suggestionField.hidden = !category.value;
+    customField.hidden = true;
+    customTitle.value = "";
+    goalTitle.value = "";
+
+    hideGoalConfiguration();
+  });
+
+  // ---------------------------------------------
+  // SUGGESTION SELECTED
+  // ---------------------------------------------
+
+  suggestion.addEventListener("change", () => {
+
+    const selectedValue = suggestion.value;
+
+    customField.hidden = selectedValue !== "custom";
+    customTitle.required = selectedValue === "custom";
+
+    goalTitle.value = "";
+
+    if (selectedValue === "") {
+      hideGoalConfiguration();
+      return;
+    }
+
+    if (selectedValue === "custom") {
+      hideGoalConfiguration();
+      customTitle.focus();
+      return;
+    }
+
+    const template = goalTemplates[category.value]?.[
+      Number(selectedValue)
+    ];
+
+    if (!template) return;
+
+    goalTitle.value = template.title;
+
+    renderGoalQuestions(template);
+    showGoalConfiguration();
+  });
+
+  // ---------------------------------------------
+  // CUSTOM GOAL ENTERED
+  // ---------------------------------------------
+
+  customTitle.addEventListener("input", () => {
+
+    goalTitle.value = customTitle.value.trim();
+
+    if (suggestion.value !== "custom") return;
+
+    if (goalTitle.value.length > 0) {
+      questionsContainer.hidden = true;
+      showGoalConfiguration();
+    } else {
+      hideGoalConfiguration();
+    }
+
+  });
+
+  // ---------------------------------------------
+  // COLLECT GOAL-SPECIFIC ANSWERS
+  // ---------------------------------------------
+
+  let detailsInput = $("goalSpecificData");
+
+  if (!detailsInput) {
+    detailsInput = document.createElement("input");
+    detailsInput.type = "hidden";
+    detailsInput.id = "goalSpecificData";
+    goalForm.appendChild(detailsInput);
+  }
+
+
+
+goalForm.addEventListener("submit", () => {
+
+  // Keep compatibility with existing goal-saving code.
+  if (suggestion.value === "custom") {
+    goalTitle.value = customTitle.value.trim();
+  }
+
+  const answers = {};
+
+  questionsFields.querySelectorAll("[data-goal-question]")
+    .forEach(input => {
+      if (input.value.trim() !== "") {
+        answers[input.dataset.goalQuestion] = input.value.trim();
+      }
+    });
+
+  // Capture book reading plan.
+  const bookRows = questionsFields.querySelectorAll(".book-plan-entry");
+
+  if (bookRows.length > 0) {
+  answers.planType = "books";
+
+  answers.books = Array.from(bookRows).map(row => ({
+    title: row.querySelector("[data-book-title]")?.value.trim() || "",
+    author: row.querySelector("[data-book-author]")?.value.trim() || "",
+    pages: Number(row.querySelector("[data-book-pages]")?.value || 0)
+  }));
+}
+  detailsInput.value = JSON.stringify(answers);
+
+}, true);
+
+})();
