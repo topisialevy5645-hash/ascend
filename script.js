@@ -2024,9 +2024,9 @@ try {
   ...activity,
   weekdays: [...(activity.weekdays || [])],
 
-  targetMode: activity.measurement === "amount"
-    ? "total"
-    : "per_occurrence"
+  targetMode: activity.measurement === "completion"
+  ? "per_occurrence"
+  : "total"
 }));
 
     } else {
