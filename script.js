@@ -992,7 +992,7 @@ async function loadBibleChapterWeights() {
     return window.bibleChapterWeights;
   }
 
-  const response = await fetch("./Chapters.csv");
+  const response = await fetch("./chapters.csv");
 
   if (!response.ok) {
     throw new Error("Could not load Chapters.csv. Check that it is in the project folder.");
