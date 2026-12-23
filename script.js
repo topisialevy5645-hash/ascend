@@ -640,46 +640,71 @@ function initializeYearSelector() {
   switchYear(this.value);
 });
 }
-// =====================================
-// YEAR SWITCHING
-// =====================================
+
 async function switchYear(year) {
 
-  year = Number(year);
+  const newYear = Number(year);
 
-  if (!Number.isInteger(year) || year < 1900 || year > 2200) {
+  if (
+    !Number.isInteger(newYear) ||
+    newYear < START_YEAR ||
+    newYear > 2200
+  ) {
     toast("Please select a valid year.");
+    $("yearSelector").value = selectedYear;
     return;
   }
 
-  // Preserve current year's information
-  allYearsData[selectedYear] = data;
+  if (newYear === selectedYear) return;
 
-  // Change selected year
-  selectedYear = year;
+  try {
 
-  // Load that year's information
-  data = getYearData(selectedYear);
+    // Preserve the currently selected year's data.
+    allYearsData[selectedYear] = data;
 
-  // Reset calendar and month
-  selectedMonth = 0;
-  calendarMonth = 0;
-  calendarYear = selectedYear;
+    // Save the current year before switching.
+    await save();
 
-  selectedDate = `${selectedYear}-01-01`;
+    // Activate the newly selected year.
+    selectedYear = newYear;
 
-  $("dailyDate").value = selectedDate;
-  $("yearSelector").value = selectedYear;
+    // Load or initialize the selected year's data.
+    data = getYearData(selectedYear);
 
-  updateYearDisplay();
+    // Reset calendar and month navigation.
+    selectedMonth = 0;
+    calendarMonth = 0;
+    calendarYear = selectedYear;
 
-  // Save before refreshing
-  await save();
+    selectedDate = `${selectedYear}-01-01`;
 
-  renderAll();
+    // Update year selector.
+    $("yearSelector").value = String(selectedYear);
 
-  toast(`Welcome to your ${selectedYear} planner!`);
+    // Update year labels and page title.
+    updateYearDisplay();
+
+    // Refresh all planner sections.
+    renderAll();
+
+    // Refresh daily date and timetable.
+    updateDailySelectedDate(selectedDate);
+
+    // Persist the selected year's data.
+    await save();
+
+    toast(`Welcome to your ${selectedYear} planner!`);
+
+  } catch (error) {
+
+    console.error("Year switching error:", error);
+
+    toast("Unable to switch years. Please try again.");
+
+  }
+
 }
+
 // =====================================
 // NAVIGATION
 // =====================================
@@ -5867,6 +5892,7 @@ function initializeMobileNavigation() {
   });
 
 }
+
 function updateYearDisplay() {
 
   const year = selectedYear;
