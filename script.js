@@ -1844,7 +1844,7 @@ function createSingleGoalActivity(goal, specificData = {}) {
     target,
     unit,
     estimatedMinutes,
-    targetMode: "per_occurrence"
+    targetMode: "total"
   };
 }
 
