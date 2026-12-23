@@ -23,17 +23,31 @@ const STORAGE_KEY = "ascendMultiYear";
 const LOCAL_DATA_OWNER_KEY = "ascendDataOwner";
 
 let allYearsData = {};
-
 function getYearData(year) {
   if (!allYearsData[year]) {
     allYearsData[year] = {
       goals: [],
       monthly: [],
-      daily: []
+      daily: [],
     };
   }
 
-  return allYearsData[year];
+  // Ensure older saved data remains compatible
+  const yearData = allYearsData[year];
+
+  if (!Array.isArray(yearData.goals)) {
+    yearData.goals = [];
+  }
+
+  if (!Array.isArray(yearData.monthly)) {
+    yearData.monthly = [];
+  }
+
+  if (!Array.isArray(yearData.daily)) {
+    yearData.daily = [];
+  }
+
+  return yearData;
 }
 
 const MONTHS = [
@@ -327,6 +341,131 @@ function getMonthlyProgress(objective) {
     Math.round(achieved / objective.target * 100)
   );
 }
+function getMonthlyScheduleStatus(objective) {
+
+  const today = getTodayLocalDate();
+  const progress = getMonthlyProgress(objective);
+
+  // Fully achieved objectives are always Finished.
+  if (progress >= 100) {
+    return {
+      label: "Finished",
+      className: "finished"
+    };
+  }
+
+  const year = Number(selectedYear);
+  const month = Number(objective.month);
+
+  const start = new Date(year, month, 1);
+  const end = new Date(year, month + 1, 0);
+
+  const startDate = [
+    year,
+    String(month + 1).padStart(2, "0"),
+    "01"
+  ].join("-");
+
+  const endDate = [
+    year,
+    String(month + 1).padStart(2, "0"),
+    String(end.getDate()).padStart(2, "0")
+  ].join("-");
+
+  if (today < startDate) {
+    return progress > 0
+      ? {
+          label: "Ahead of schedule",
+          className: "ahead"
+        }
+      : {
+          label: "On time",
+          className: "on-time"
+        };
+  }
+
+  if (today > endDate) {
+    return {
+      label: "Behind schedule",
+      className: "behind"
+    };
+  }
+
+  const current = new Date(today + "T00:00:00");
+
+  const totalDays = end.getDate();
+
+  const elapsedDays = Math.min(
+    totalDays,
+    Math.max(
+      0,
+      Math.ceil((current - start) / 86400000)
+    )
+  );
+
+  const expectedProgress =
+    elapsedDays / totalDays * 100;
+
+  if (progress > expectedProgress + 2) {
+    return {
+      label: "Ahead of schedule",
+      className: "ahead"
+    };
+  }
+
+  if (progress < expectedProgress - 2) {
+    return {
+      label: "Behind schedule",
+      className: "behind"
+    };
+  }
+
+  return {
+    label: "On time",
+    className: "on-time"
+  };
+}
+function getDailyScheduleStatus(task) {
+
+  const today = getTodayLocalDate();
+  const progress = taskProgress(task);
+
+  // Completed objectives are finished.
+  if (progress >= 100) {
+    return {
+      label: "Finished",
+      className: "finished"
+    };
+  }
+
+  // Future objectives
+  if (task.date > today) {
+    return progress > 0
+      ? {
+          label: "Ahead of schedule",
+          className: "ahead"
+        }
+      : {
+          label: "On time",
+          className: "on-time"
+        };
+  }
+
+  // Unfinished objectives whose scheduled day has elapsed.
+  if (task.date < today) {
+    return {
+      label: "Behind schedule",
+      className: "behind"
+    };
+  }
+
+  // Today's unfinished objectives.
+  return {
+    label: "On time",
+    className: "on-time"
+  };
+}
+
 function getGoalProgress(goalId) {
 
   const objectives = data.monthly.filter(
@@ -370,6 +509,91 @@ function getGoalProgress(goalId) {
     100,
     Math.round(totalAchieved / totalTarget * 100)
   );
+}
+function getYearlyGoalScheduleStatus(goal) {
+
+  const today = getTodayLocalDate();
+
+  const startDate = goal.startDate;
+  const endDate = goal.endDate;
+
+  const progress = getGoalProgress(goal.id);
+
+  // Fully achieved goals are always Finished.
+  if (progress >= 100) {
+    return {
+      label: "Finished",
+      className: "finished"
+    };
+  }
+
+  if (!startDate || !endDate) {
+    return {
+      label: "On time",
+      className: "on-time"
+    };
+  }
+
+  // Future goal
+  if (today < startDate) {
+    return progress > 0
+      ? {
+          label: "Ahead of schedule",
+          className: "ahead"
+        }
+      : {
+          label: "On time",
+          className: "on-time"
+        };
+  }
+
+  // Deadline passed, but goal is incomplete.
+  if (today > endDate) {
+    return {
+      label: "Behind schedule",
+      className: "behind"
+    };
+  }
+
+  const start = new Date(startDate + "T00:00:00");
+  const end = new Date(endDate + "T00:00:00");
+  const current = new Date(today + "T00:00:00");
+
+  const totalDays = Math.max(
+    1,
+    Math.ceil((end - start) / 86400000)
+  );
+
+  const elapsedDays = Math.min(
+    totalDays,
+    Math.max(
+      0,
+      Math.ceil((current - start) / 86400000)
+    )
+  );
+
+  const expectedProgress = Math.round(
+    elapsedDays / totalDays * 100
+  );
+
+  if (progress > expectedProgress + 2) {
+    return {
+      label: "Ahead of schedule",
+      className: "ahead"
+    };
+  }
+
+  if (progress < expectedProgress - 2) {
+    return {
+      label: "Behind schedule",
+      className: "behind"
+    };
+  }
+
+  return {
+    label: "On time",
+    className: "on-time"
+  };
 }
 function getOverallProgress() {
   if (!data.goals.length) return 0;
@@ -461,6 +685,7 @@ async function switchYear(year) {
 // =====================================
 
 function showTab(tab) {
+
   document.querySelectorAll(".tab-panel")
     .forEach(panel => panel.classList.remove("active"));
 
@@ -491,6 +716,71 @@ function showTab(tab) {
 
   renderAll();
 
+// =====================================
+// DAILY OBJECTIVES: RESTORE SAVED TIMETABLE
+// =====================================
+
+if (tab === "daily") {
+
+  const navigation = $("dailyPlannerNavigation");
+
+  const timeline = $("dailyTimelineView");
+  const activities = $("dailyActivitiesView");
+
+  const selectedDate =
+    $("dailyPlanDate")?.value || getTodayLocalDate();
+
+  // Retrieve the saved timetable for the selected date.
+  const savedPlan =
+    data.dailyPlans?.[selectedDate];
+
+  if (
+    savedPlan &&
+    Array.isArray(savedPlan.schedule)
+  ) {
+
+    // Restore the saved timetable into memory.
+    window.ascendWorkdayPlan = savedPlan;
+
+    // Show timetable navigation.
+    if (navigation) {
+      navigation.hidden = false;
+    }
+
+    // Rebuild timetable content.
+    if (typeof renderDailyTimeline === "function") {
+      renderDailyTimeline();
+    }
+
+    // Display the timetable.
+    if (typeof setDailyView === "function") {
+      setDailyView("timeline");
+    }
+
+  } else {
+
+    // No saved timetable exists for this date.
+    if (navigation) {
+      navigation.hidden = true;
+    }
+
+    if (timeline) {
+      timeline.hidden = true;
+      timeline.style.display = "none";
+      timeline.classList.remove("active");
+    }
+
+    if (activities) {
+      activities.hidden = true;
+      activities.style.display = "none";
+      activities.classList.remove("active");
+    }
+
+  }
+
+  updateDailyActivityCount();
+
+}
   window.scrollTo({
     top: 0,
     behavior: "smooth"
@@ -847,35 +1137,62 @@ function createBibleMonthlyObjective(goal, month, start, end, trackingMode) {
 
   return objective;
 }
-
 async function generateBiblePlan(goal) {
   const startDate = goal.startDate;
   const endDate = goal.endDate;
 
   if (!startDate || !endDate || endDate < startDate) {
-    throw new Error("Please check the goal dates.");
+    throw new Error("Please check the Bible reading dates.");
   }
 
   if (
     Number(startDate.slice(0, 4)) !== selectedYear ||
     Number(endDate.slice(0, 4)) !== selectedYear
   ) {
-    throw new Error(
-      `For now, both dates must be within ${selectedYear}.`
-    );
+    throw new Error(`Both dates must be within ${selectedYear}.`);
   }
 
   if (BIBLE_CHAPTERS !== 1189) {
     throw new Error("Bible chapter data validation failed.");
   }
 
-  // LOAD CHAPTER READING-TIME DATA
   const chapterWeights = await loadBibleChapterWeights();
 
   if (chapterWeights.length !== BIBLE_CHAPTERS) {
     throw new Error("Incorrect number of Bible chapter weights.");
   }
 
+  // Convert chapter reading time into minutes.
+function getReadingDuration(firstChapter, chapterCount) {
+  const weights = window.bibleChapterWeights;
+
+  if (!Array.isArray(weights) || weights.length !== 1189) {
+    throw new Error("Bible chapter duration data is missing or invalid.");
+  }
+
+  const startIndex = firstChapter - 1;
+  const selectedChapters = weights.slice(
+    startIndex,
+    startIndex + chapterCount
+  );
+
+  if (
+    selectedChapters.length !== chapterCount ||
+    selectedChapters.some(chapter =>
+      !Number.isFinite(Number(chapter.weight)) ||
+      Number(chapter.weight) <= 0
+    )
+  ) {
+    throw new Error("Bible reading duration data is missing or invalid.");
+  }
+
+  const totalSeconds = selectedChapters.reduce(
+    (total, chapter) => total + Number(chapter.weight),
+    0
+  );
+
+  return Math.max(1, Math.ceil(totalSeconds / 60));
+}
   let chapterCursor = 1;
 
   // =====================================
@@ -941,16 +1258,22 @@ async function generateBiblePlan(goal) {
       const count = allocations[index];
       const endChapter = chapterCursor + count - 1;
 
-      createBibleMonthlyObjective(
-        goal,
-        item.month,
-        chapterCursor,
-        endChapter,
-        "direct"
-      );
+      if (count > 0) {
+        createBibleMonthlyObjective(
+          goal,
+          item.month,
+          chapterCursor,
+          endChapter,
+          "direct"
+        );
+      }
 
       chapterCursor = endChapter + 1;
     });
+
+    if (chapterCursor !== BIBLE_CHAPTERS + 1) {
+      throw new Error("Bible monthly schedule validation failed.");
+    }
 
     return;
   }
@@ -966,9 +1289,7 @@ async function generateBiblePlan(goal) {
   );
 
   if (!dates.length) {
-    throw new Error(
-      "No working days were found in the selected date range."
-    );
+    throw new Error("No reading days were found in the selected dates.");
   }
 
   const allocations = splitBibleChaptersByWorkload(
@@ -981,32 +1302,25 @@ async function generateBiblePlan(goal) {
   dates.forEach((date, index) => {
     const count = allocations[index];
 
-    if (count === 0) return;
+    if (count <= 0) return;
 
     const endChapter = chapterCursor + count - 1;
     const month = getMonthFromDate(date);
 
     let monthlyId = null;
 
-    // CREATE OR UPDATE MONTHLY OBJECTIVES
     if (goal.commitment === "both") {
-
       if (!monthlyObjectives[month]) {
+        monthlyObjectives[month] = createBibleMonthlyObjective(
+          goal,
+          month,
+          chapterCursor,
+          endChapter,
+          "daily"
+        );
 
-        monthlyObjectives[month] =
-          createBibleMonthlyObjective(
-            goal,
-            month,
-            chapterCursor,
-            endChapter,
-            "daily"
-          );
-
-        monthlyObjectives[month].firstChapter =
-          chapterCursor;
-
+        monthlyObjectives[month].firstChapter = chapterCursor;
       } else {
-
         const objective = monthlyObjectives[month];
 
         objective.target += count;
@@ -1021,19 +1335,23 @@ async function generateBiblePlan(goal) {
       monthlyId = monthlyObjectives[month].id;
     }
 
-    // CREATE DAILY OBJECTIVE
+    const estimatedMinutes = getReadingDuration(
+      chapterCursor,
+      count
+    );
+
     data.daily.push({
       id: uid(),
       goalId: goal.id,
-      monthlyId: monthlyId,
-      date: date,
-      title: bibleRangeTitle(
-        chapterCursor,
-        endChapter
-      ),
+      monthlyId,
+      activityId: null,
+      readingType: "bible",
+      date,
+      title: bibleRangeTitle(chapterCursor, endChapter),
       target: count,
       achieved: 0,
       unit: "chapters",
+      estimatedMinutes,
       generated: true,
       createdAt: new Date().toISOString()
     });
@@ -1041,7 +1359,6 @@ async function generateBiblePlan(goal) {
     chapterCursor = endChapter + 1;
   });
 
-  // FINAL VALIDATION
   if (chapterCursor !== BIBLE_CHAPTERS + 1) {
     throw new Error(
       "Bible schedule validation failed. Not all chapters were allocated."
@@ -1051,59 +1368,89 @@ async function generateBiblePlan(goal) {
 // =====================================
 // GENERATE MONTHLY BOOK READING PLAN
 // =====================================
-
 async function generateBookReadingPlan(goal, specificData) {
 
   const books = specificData.books || [];
 
-  if (books.length === 0) {
+  if (!books.length) {
     throw new Error("Please add at least one book.");
   }
 
   const start = new Date(`${goal.startDate}T00:00:00`);
   const end = new Date(`${goal.endDate}T00:00:00`);
 
-  const availableMonths =
-    (end.getFullYear() - start.getFullYear()) * 12 +
-    (end.getMonth() - start.getMonth()) + 1;
-
-  if (books.length > availableMonths) {
-    throw new Error(
-      `You have ${availableMonths} months available, but entered ${books.length} books.`
-    );
+  if (
+    !Number.isFinite(start.getTime()) ||
+    !Number.isFinite(end.getTime()) ||
+    end < start
+  ) {
+    throw new Error("Please check the book reading dates.");
   }
 
   const validBooks = books.map(book => ({
-    title: book.title.trim(),
-    author: book.author.trim(),
+    title: String(book.title || "").trim(),
+    author: String(book.author || "").trim(),
     pages: Math.round(Number(book.pages))
   }));
 
   if (validBooks.some(book =>
-    !book.title || !Number.isFinite(book.pages) || book.pages <= 0
+    !book.title ||
+    !Number.isFinite(book.pages) ||
+    book.pages <= 0
   )) {
-    throw new Error("Please enter a valid title and page count for every book.");
+    throw new Error(
+      "Please enter a valid title and page count for every book."
+    );
   }
+
+  // Default reading speed: 30 pages per hour.
+  const MINUTES_PER_PAGE = 2;
 
   goal.bookPlan = true;
   goal.books = validBooks;
 
+  // Distribute books across available months.
+  const availableMonths = [];
+
+  for (
+    let month = new Date(
+      start.getFullYear(),
+      start.getMonth(),
+      1
+    );
+    month <= end;
+    month.setMonth(month.getMonth() + 1)
+  ) {
+    availableMonths.push({
+      year: month.getFullYear(),
+      month: month.getMonth()
+    });
+  }
+
+  // Allow multiple books in a month when necessary.
   validBooks.forEach((book, index) => {
 
-    // Assign one book to each consecutive month.
+    const monthIndex = Math.min(
+      availableMonths.length - 1,
+      Math.floor(
+        index * availableMonths.length / validBooks.length
+      )
+    );
+
+    const assignedMonth = availableMonths[monthIndex];
+
     const monthStart = new Date(
-      start.getFullYear(),
-      start.getMonth() + index,
+      assignedMonth.year,
+      assignedMonth.month,
       1
     );
 
     const monthEnd = new Date(
-      monthStart.getFullYear(),
-      monthStart.getMonth() + 1,
+      assignedMonth.year,
+      assignedMonth.month + 1,
       0
     );
 
-    // Respect the actual goal start and end dates.
     const readingStart = new Date(
       Math.max(monthStart.getTime(), start.getTime())
     );
@@ -1112,25 +1459,27 @@ async function generateBookReadingPlan(goal, specificData) {
       Math.min(monthEnd.getTime(), end.getTime())
     );
 
-    const readingDays = [];
+    const readingDates = [];
 
     for (
       let date = new Date(readingStart);
       date <= readingEnd;
       date.setDate(date.getDate() + 1)
     ) {
-      readingDays.push(new Date(date));
+      readingDates.push(new Date(date));
     }
 
-    if (readingDays.length === 0) {
-      throw new Error(`No reading days available for ${book.title}.`);
+    if (!readingDates.length) {
+      throw new Error(
+        `No reading days available for ${book.title}.`
+      );
     }
 
-    // Create the monthly objective.
+    // Monthly reading objective.
     const monthlyObjective = {
       id: uid(),
-      month: monthStart.getMonth(),
-      year: monthStart.getFullYear(),
+      month: assignedMonth.month,
+      year: assignedMonth.year,
       goalId: goal.id,
       title: `Finish reading: ${book.title}`,
       target: book.pages,
@@ -1142,14 +1491,21 @@ async function generateBookReadingPlan(goal, specificData) {
 
     data.monthly.push(monthlyObjective);
 
-    // Divide the book's pages evenly across available reading days.
-    const pagesPerDay = Math.floor(book.pages / readingDays.length);
-    const extraPages = book.pages % readingDays.length;
+    // Distribute pages evenly across reading dates.
+    const pagesPerDay = Math.floor(
+      book.pages / readingDates.length
+    );
 
-    readingDays.forEach((date, dayIndex) => {
+    const extraPages =
+      book.pages % readingDates.length;
+
+    readingDates.forEach((date, dayIndex) => {
 
       const dailyTarget =
-        pagesPerDay + (dayIndex < extraPages ? 1 : 0);
+        pagesPerDay +
+        (dayIndex < extraPages ? 1 : 0);
+
+      if (dailyTarget <= 0) return;
 
       const dateKey = [
         date.getFullYear(),
@@ -1157,16 +1513,27 @@ async function generateBookReadingPlan(goal, specificData) {
         String(date.getDate()).padStart(2, "0")
       ].join("-");
 
+      const estimatedMinutes = Math.max(
+        1,
+        Math.ceil(dailyTarget * MINUTES_PER_PAGE)
+      );
+
       data.daily.push({
         id: uid(),
         goalId: goal.id,
         monthlyId: monthlyObjective.id,
+        activityId: null,
+        readingType: "book",
+        bookTitle: book.title,
+        bookAuthor: book.author,
         date: dateKey,
         title: `Read ${book.title}`,
         target: dailyTarget,
         achieved: 0,
         unit: "pages",
-        generated: true
+        estimatedMinutes,
+        generated: true,
+        createdAt: new Date().toISOString()
       });
 
     });
@@ -1411,6 +1778,11 @@ function createSingleGoalActivity(goal, specificData = {}) {
   const unit = $("goalTargetUnit").value.trim();
   const frequency = $("goalTargetFrequency").value;
 
+  // GET ESTIMATED ACTIVITY DURATION
+  const estimatedMinutes = Number(
+    $("singleGoalEstimatedMinutes").value
+  );
+
   const weekdays = Array.from(
     document.querySelectorAll(
       'input[name="goalTargetWeekdays"]:checked'
@@ -1425,6 +1797,15 @@ function createSingleGoalActivity(goal, specificData = {}) {
     throw new Error("Please enter a measurement unit.");
   }
 
+  if (
+    !Number.isFinite(estimatedMinutes) ||
+    estimatedMinutes < 5
+  ) {
+    throw new Error(
+      "Please enter an estimated duration of at least 5 minutes."
+    );
+  }
+
   if (frequency === "weekdays" && weekdays.length === 0) {
     throw new Error("Please select your working days.");
   }
@@ -1437,9 +1818,11 @@ function createSingleGoalActivity(goal, specificData = {}) {
     measurement: "quantity",
     target,
     unit,
+    estimatedMinutes,
     targetMode: "per_occurrence"
   };
 }
+
 function initializeGoals() {
   
 // =====================================
@@ -1455,6 +1838,9 @@ $("goalHasMultipleActivities").addEventListener("change", () => {
     $("goalHasMultipleActivities").value === "yes";
 
   $("singleGoalTargetFields").hidden = hasMultipleActivities;
+
+  $("singleGoalEstimatedMinutes").required =
+    !hasMultipleActivities;
 
 });
 // SHOW SELECTED WEEKDAYS FOR SINGLE GOALS
@@ -1545,15 +1931,22 @@ $("goalForm").addEventListener("submit", async event => {
     return;
   }
 
-  if (!multipleAnswer) {
-    toast("Please indicate whether this goal needs multiple activities.");
-    return;
-  }
+ const isSpecialReadingPlan =
+  $("goalForm").dataset.specialReadingPlan === "true";
 
-  if (multipleAnswer === "yes" && draftActivities.length < 2) {
-    toast("Please add at least two activities.");
-    return;
-  }
+if (!isSpecialReadingPlan && !multipleAnswer) {
+  toast("Please indicate whether this goal needs multiple activities.");
+  return;
+}
+
+if (
+  !isSpecialReadingPlan &&
+  multipleAnswer === "yes" &&
+  draftActivities.length < 2
+) {
+  toast("Please add at least two activities.");
+  return;
+}
 
   const goal = {
     id: uid(),
@@ -1631,7 +2024,19 @@ try {
   data.goals.push(goal);
 
   await save();
+// COLLAPSE CREATE YEARLY GOAL AFTER SUCCESSFUL SAVE
+const yearlyContent = $("yearlyFormContent");
+const yearlyTrigger = document.querySelector(
+  '[data-collapse-trigger="yearlyFormContent"]'
+);
 
+if (yearlyContent) {
+  yearlyContent.hidden = true;
+}
+
+if (yearlyTrigger) {
+  yearlyTrigger.setAttribute("aria-expanded", "false");
+}
   draftActivities = [];
   editingActivityId = null;
 
@@ -1820,6 +2225,7 @@ updateCommitmentFields();
     toast("Goal deleted successfully!");
 
   });
+
 // =====================================
 // ADD / EDIT / REMOVE GOAL ACTIVITIES
 // =====================================
@@ -1829,6 +2235,10 @@ $("addActivityBtn").addEventListener("click", () => {
   const title = $("activityTitle").value.trim();
   const frequency = $("activityFrequency").value;
   const measurement = $("activityMeasurement").value;
+
+  const estimatedMinutes = Number(
+    $("activityEstimatedMinutes").value
+  );
 
   const weekdays = Array.from(
     document.querySelectorAll(
@@ -1849,6 +2259,11 @@ $("addActivityBtn").addEventListener("click", () => {
 
   if (!title) {
     toast("Enter an activity name.");
+    return;
+  }
+
+  if (!Number.isFinite(estimatedMinutes) || estimatedMinutes < 5) {
+    toast("Enter an estimated duration of at least 5 minutes.");
     return;
   }
 
@@ -1886,10 +2301,12 @@ $("addActivityBtn").addEventListener("click", () => {
     scheduledDate: frequency === "once" ? scheduledDate : null,
     measurement,
     target,
-    unit
+    unit,
+    estimatedMinutes
   };
 
   if (editingActivityId) {
+
     const index = draftActivities.findIndex(
       item => item.id === editingActivityId
     );
@@ -1897,6 +2314,7 @@ $("addActivityBtn").addEventListener("click", () => {
     if (index !== -1) {
       draftActivities[index] = activity;
     }
+
   } else {
     draftActivities.push(activity);
   }
@@ -1906,6 +2324,7 @@ $("addActivityBtn").addEventListener("click", () => {
   $("activityTitle").value = "";
   $("activityTarget").value = "";
   $("activityUnit").value = "";
+  $("activityEstimatedMinutes").value = "30";
   $("activityInterval").value = "2";
   $("activityScheduledDate").value = "";
 
@@ -1918,9 +2337,11 @@ $("addActivityBtn").addEventListener("click", () => {
   renderActivityDrafts();
 
   toast("Activity added.");
+
 });
 
 // Edit or remove activities
+
 $("activityDraftList").addEventListener("click", event => {
 
   const editButton = event.target.closest("[data-edit-activity]");
@@ -1941,6 +2362,10 @@ $("activityDraftList").addEventListener("click", event => {
     $("activityMeasurement").value = activity.measurement;
     $("activityTarget").value = activity.target;
     $("activityUnit").value = activity.unit;
+
+    $("activityEstimatedMinutes").value =
+      activity.estimatedMinutes || 30;
+
     $("activityInterval").value = activity.intervalDays || 2;
     $("activityScheduledDate").value = activity.scheduledDate || "";
 
@@ -1950,13 +2375,19 @@ $("activityDraftList").addEventListener("click", event => {
       input.checked = activity.weekdays.includes(Number(input.value));
     });
 
-    $("activityWeekdaysField").hidden = activity.frequency !== "weekdays";
-    $("activityIntervalField").hidden = activity.frequency !== "interval";
-    $("activityDateField").hidden = activity.frequency !== "once";
+    $("activityWeekdaysField").hidden =
+      activity.frequency !== "weekdays";
+
+    $("activityIntervalField").hidden =
+      activity.frequency !== "interval";
+
+    $("activityDateField").hidden =
+      activity.frequency !== "once";
 
     $("addActivityBtn").textContent = "Update Activity";
 
     $("activityTitle").focus();
+
   }
 
   if (removeButton) {
@@ -1968,13 +2399,19 @@ $("activityDraftList").addEventListener("click", event => {
     );
 
     if (editingActivityId === id) {
+
       editingActivityId = null;
+
       $("addActivityBtn").textContent = "+ Add Activity";
+
     }
 
     renderActivityDrafts();
+
   }
+
 });
+
 // =====================================
 // SHOW ACTIVITIES ONLY WHEN USER SELECTS YES
 // =====================================
@@ -2027,7 +2464,6 @@ if (activityFrequency) {
 // =====================================
 // DISPLAY YEARLY GOALS
 // =====================================
-
 function renderGoals() {
 
   $("goalCount").textContent =
@@ -2084,12 +2520,23 @@ function renderGoals() {
                 </button>
 
                 <div class="card-footer">
-                  <small>Yearly progress</small>
-                  <strong>${progress}%</strong>
-                </div>
+  <small>Yearly progress</small>
+  <strong>${progress}%</strong>
+</div>
+
+${(() => {
+  const status = getYearlyGoalScheduleStatus(goal);
+
+  return `
+    <span class="schedule-status ${status.className}">
+      ${status.label}
+    </span>
+  `;
+})()}
 
                 <div class="progress-track">
-                  <div class="progress-fill"
+                  <div
+                    class="progress-fill"
                     style="width:${progress}%">
                   </div>
                 </div>
@@ -2139,38 +2586,24 @@ function renderGoals() {
       </div>
     `;
 
-  $("monthlyGoal").innerHTML = `
-    <option value="">Choose a yearly goal</option>
-
-    ${data.goals.map(goal => `
-      <option value="${goal.id}">
-        ${escapeHTML(goal.title)}
-      </option>
-    `).join("")}
-  `;
 }
-
 // =====================================
 // PART 2: MONTHLY OBJECTIVES
 // =====================================
-
 function initializeMonths() {
 
-  // Create month dropdown
+  const monthContent = $("monthGridContent");
 
-  $("monthlyMonth").innerHTML = MONTHS.map(
-    (month, index) => `
-      <option value="${index}">
-        ${month}
-      </option>
-    `
-  ).join("");
+  const monthTrigger = document.querySelector(
+    '[data-collapse-trigger="monthGridContent"]'
+  );
 
-  // Create all 12 month cards
+  // CREATE ALL 12 MONTH CARDS
 
   $("monthGrid").innerHTML = MONTHS.map(
     (month, index) => `
       <button
+        type="button"
         class="month-card ${index === 0 ? "selected" : ""}"
         data-month="${index}">
 
@@ -2184,7 +2617,7 @@ function initializeMonths() {
     `
   ).join("");
 
-  // Select a month
+  // SELECT A MONTH AND COLLAPSE THE SELECTOR
 
   $("monthGrid").addEventListener("click", event => {
 
@@ -2194,80 +2627,26 @@ function initializeMonths() {
 
     selectedMonth = Number(card.dataset.month);
 
-    $("monthlyMonth").value = selectedMonth;
+    // Update selected month styling
+    document.querySelectorAll(".month-card").forEach(item => {
+      item.classList.toggle(
+        "selected",
+        Number(item.dataset.month) === selectedMonth
+      );
+    });
 
-    renderMonths();
-  });
+    // Collapse month selector
+    monthContent.hidden = true;
 
-  // Change month through dropdown
-
-  $("monthlyMonth").addEventListener("change", () => {
-
-    selectedMonth = Number($("monthlyMonth").value);
-
-    renderMonths();
-  });
-
-  // Add monthly objective
-
-  $("monthlyForm").addEventListener("submit", event => {
-
-    event.preventDefault();
-
-    const goalId = $("monthlyGoal").value;
-
-    const title = $("monthlyTitle").value.trim();
-
-    const target = Number(
-      $("monthlyTarget").value
-    ) || 0;
-
-    const month = Number(
-      $("monthlyMonth").value
-    );
-
-    if (!goalId) {
-      toast("Select a yearly goal first.");
-      return;
+    if (monthTrigger) {
+      monthTrigger.setAttribute("aria-expanded", "false");
     }
 
-    if (!title) {
-      toast("Enter your monthly objective.");
-      return;
-    }
+    renderMonths();
 
-    const objective = {
-
-      id: uid(),
-
-      month: month,
-
-      goalId: goalId,
-
-      title: title,
-
-      target: Math.max(0, target),
-
-      unit: $("monthlyUnit").value.trim(),
-
-      createdAt: new Date().toISOString()
-
-    };
-
-    data.monthly.push(objective);
-
-    selectedMonth = month;
-
-    event.target.reset();
-
-    $("monthlyMonth").value = selectedMonth;
-
-    save();
-
-    toast("Monthly objective added!");
   });
 
-  // Delete monthly objective
+  // DELETE MONTHLY OBJECTIVE
 
   $("monthlyList").addEventListener("click", event => {
 
@@ -2296,6 +2675,7 @@ function initializeMonths() {
     save();
 
     toast("Monthly objective deleted!");
+
   });
 
   // UPDATE DIRECT MONTHLY ACHIEVEMENT
@@ -2380,7 +2760,7 @@ function renderMonths() {
         );
 
         const progress = getMonthlyProgress(item);
-
+const status = getMonthlyScheduleStatus(item);
         return `
 
           <div class="goal-card">
@@ -2404,11 +2784,15 @@ function renderMonths() {
                 ${escapeHTML(item.unit)}
               </small>
 
-              <strong>${progress}%</strong>
+            <strong>${progress}%</strong>
 
-            </div>
+</div>
 
-            <div class="progress-track">
+<span class="schedule-status ${status.className}">
+  ${status.label}
+</span>
+
+<div class="progress-track">
 
               <div class="progress-fill"
                 style="width:${progress}%">
@@ -2468,114 +2852,9 @@ function renderMonths() {
 // PART 3: DAILY OBJECTIVES
 // =====================================
 
-// INITIALIZE DAILY OBJECTIVES
-
 function initializeDaily() {
 
-  $("dailyDate").value = selectedDate;
-
-  // Change selected date
-
-  $("dailyDate").addEventListener("change", () => {
-
-    if (!$("dailyDate").value) return;
-
-    selectedDate = $("dailyDate").value;
-
-    calendarYear = Number(selectedDate.slice(0, 4));
-
-    calendarMonth = getMonthFromDate(selectedDate);
-
-    renderCalendar();
-    populateDailyDropdown();
-    renderDaily();
-
-  });
-
-  // ADD DAILY OBJECTIVE
-
-  $("dailyForm").addEventListener("submit", event => {
-
-    event.preventDefault();
-
-    const title = $("dailyTitle").value.trim();
-
-    const date = $("dailyDate").value;
-
-    const monthlyId = $("dailyMonthly").value;
-
-    const target = Math.max(
-      1,
-      Number($("dailyTarget").value) || 1
-    );
-
-    const unit = $("dailyUnit").value.trim();
-
-    if (!title || !date) {
-
-      toast("Enter your daily objective and date.");
-
-      return;
-
-    }
-
-    const objective = data.monthly.find(
-      item => item.id === monthlyId
-    );
-
-    if (
-      objective &&
-      objective.month !== getMonthFromDate(date)
-    ) {
-
-      toast("Choose an objective from the same month.");
-
-      return;
-
-    }
-
-    const task = {
-
-      id: uid(),
-
-      date: date,
-
-      title: title,
-
-      monthlyId: monthlyId,
-
-      target: target,
-
-      unit: unit,
-
-      achieved: 0,
-
-      createdAt: new Date().toISOString()
-
-    };
-
-    data.daily.push(task);
-
-    selectedDate = date;
-
-    calendarYear = Number(date.slice(0, 4));
-
-    calendarMonth = getMonthFromDate(date);
-
-    event.target.reset();
-
-    $("dailyDate").value = selectedDate;
-
-    $("dailyTarget").value = 1;
-
-    save();
-
-    toast("Daily objective added successfully!");
-
-  });
-
   // UPDATE ACHIEVEMENT
-
   $("dailyList").addEventListener("change", event => {
 
     const input = event.target.closest(
@@ -2602,7 +2881,6 @@ function initializeDaily() {
   });
 
   // DELETE DAILY OBJECTIVE
-
   $("dailyList").addEventListener("click", event => {
 
     const button = event.target.closest(
@@ -2697,6 +2975,7 @@ function renderDaily() {
         );
 
         const progress = taskProgress(task);
+        const status = getDailyScheduleStatus(task);
 
         return `
 
@@ -2720,10 +2999,13 @@ function renderDaily() {
 
               <div class="daily-progress">
 
-                ${progress}% achieved
+  ${progress}% achieved
 
-              </div>
+</div>
 
+<span class="schedule-status ${status.className}">
+  ${status.label}
+</span>
               <div class="progress-track">
 
                 <div
@@ -2786,158 +3068,1898 @@ function renderDaily() {
       </div>
 
     `;
+ updateDailyActivityCount();
+}
 
+function scheduleDailyGoalActivities(plan) {
+
+  if (!plan || !Array.isArray(plan.schedule)) return;
+
+  const selectedDate = plan.date;
+
+  // Preserve any objectives already placed in the queue.
+  const unscheduledActivities = Array.isArray(plan.unscheduledActivities)
+    ? [...plan.unscheduledActivities]
+    : [];
+
+  const scheduledEvents = [];
+
+  const formatTime = minutes => {
+    const normalized = ((minutes % 1440) + 1440) % 1440;
+    const hours = Math.floor(normalized / 60);
+    const mins = normalized % 60;
+
+    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+  };
+
+  // =====================================
+  // IDENTIFY FIXED AND ALREADY QUEUED TASKS
+  // =====================================
+
+  const fixedObjectiveIds = new Set(
+    Array.isArray(plan.fixedObjectiveIds)
+      ? plan.fixedObjectiveIds
+      : []
+  );
+
+  // Also identify fixed objectives directly from the timetable.
+  plan.schedule.forEach(item => {
+
+    if (
+      item.type === "daily-objective" &&
+      item.dailyObjectiveId
+    ) {
+      fixedObjectiveIds.add(item.dailyObjectiveId);
+    }
+
+  });
+
+  // Objectives already in the queue must not be
+  // scheduled again during this planning operation.
+
+  const alreadyQueuedObjectiveIds = new Set(
+    unscheduledActivities
+      .map(item => item.dailyObjectiveId)
+      .filter(Boolean)
+  );
+
+  // =====================================
+  // IDENTIFY PENDING OBJECTIVES
+  // =====================================
+
+  const now = new Date();
+
+  const todayDate = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0")
+  ].join("-");
+
+  const seenObjectiveIds = new Set();
+
+  const dailyObjectives = (data.daily || []).filter(task => {
+
+    if (!task || !task.id || !task.date) return false;
+
+    if (task.date > selectedDate) return false;
+
+    if (
+      task.completed === true ||
+      task.status === "completed"
+    ) return false;
+
+    // Fixed-time objectives already have their own
+    // timetable entries. Never schedule them twice.
+
+    if (fixedObjectiveIds.has(task.id)) return false;
+
+    // Preserve objectives already placed in the queue.
+
+    if (alreadyQueuedObjectiveIds.has(task.id)) return false;
+
+    if (task.date === selectedDate) {
+
+      if (seenObjectiveIds.has(task.id)) return false;
+
+      seenObjectiveIds.add(task.id);
+
+      return true;
+    }
+
+    const isPastScheduledDay =
+      task.date < todayDate &&
+      task.date < selectedDate;
+
+    if (!isPastScheduledDay) return false;
+
+    if (seenObjectiveIds.has(task.id)) return false;
+
+    seenObjectiveIds.add(task.id);
+
+    return true;
+  });
+
+  // =====================================
+  // MATCH OBJECTIVES TO DURATIONS
+  // =====================================
+
+  const activities = [];
+
+  dailyObjectives.forEach(task => {
+
+    const goal = (data.goals || []).find(
+      item => item.id === task.goalId
+    );
+
+    const activity = task.activityId
+      ? goal?.activities?.find(
+          item => item.id === task.activityId
+        )
+      : null;
+
+    const title =
+      activity?.title ||
+      task.title ||
+      goal?.title ||
+      "Untitled activity";
+
+    const duration = Number(
+      task.estimatedMinutes ??
+      activity?.estimatedMinutes ??
+      activity?.durationMinutes ??
+      0
+    );
+
+    const target = Math.max(
+      1,
+      Number(task.target) || 1
+    );
+
+    const achieved = Math.min(
+      target,
+      Math.max(0, Number(task.achieved) || 0)
+    );
+
+    const remainingRatio = (target - achieved) / target;
+
+    const objectiveRemainingMinutes = Math.ceil(
+      duration * remainingRatio
+    );
+
+    // Persistent session completion records.
+    task.completedSessions = Array.isArray(task.completedSessions)
+      ? task.completedSessions
+      : [];
+
+    const completedSessionMinutes = task.completedSessions.reduce(
+      (total, session) => {
+
+        if (!session || session.completed !== true) return total;
+
+        return total + Math.max(
+          0,
+          Number(session.minutes) || 0
+        );
+      },
+      0
+    );
+
+    const remainingMinutes = Math.max(
+      0,
+      objectiveRemainingMinutes - completedSessionMinutes
+    );
+
+    const carryForwardDays = Math.max(
+      0,
+      Math.round(
+        (
+          new Date(`${selectedDate}T00:00:00`) -
+          new Date(`${task.date}T00:00:00`)
+        ) / 86400000
+      )
+    );
+
+    const carryForwardDetails = {
+      originalDate: task.date,
+      carriedFromDate: task.date,
+      carryForwardDays,
+      isOverdue: task.date < selectedDate,
+      isCarryForward: task.date < selectedDate
+    };
+
+    if (
+      !Number.isFinite(duration) ||
+      duration <= 0 ||
+      (task.activityId && !activity)
+    ) {
+
+      unscheduledActivities.push({
+
+        id: `unscheduled-${task.id}`,
+
+        title,
+
+        type: "daily-objective",
+
+        goalId: task.goalId || null,
+        activityId: task.activityId || null,
+        dailyObjectiveId: task.id,
+
+        ...carryForwardDetails,
+
+        readingType: task.readingType || null,
+
+        target: task.target,
+        unit: task.unit || "",
+        achieved: task.achieved || 0,
+
+        estimatedMinutes: null,
+
+        reason: !activity && task.activityId
+          ? "The original goal activity could not be found."
+          : "No valid estimated duration has been assigned."
+
+      });
+
+      return;
+    }
+
+    if (remainingMinutes <= 0) return;
+
+    activities.push({
+      task,
+      activity,
+      duration,
+      title,
+      carryForwardDays,
+      remainingMinutes,
+      completedSessionMinutes
+    });
+
+  });
+
+  // =====================================
+  // IDENTIFY FLEXIBLE TIME WINDOWS
+  // =====================================
+
+  const eligibleOriginals = new Set(
+    plan.schedule.filter(item =>
+      item.type === "personal" ||
+      (
+        item.type === "break" &&
+        plan.integrateGoalsInBreaks === true &&
+        item.flexible === true
+      )
+    )
+  );
+
+  const occupiedSlots = plan.schedule
+    .filter(item => !eligibleOriginals.has(item))
+    .map(item => ({
+      start: Number(item.startMinutes),
+      end: Number(item.endMinutes)
+    }))
+    .filter(slot =>
+      Number.isFinite(slot.start) &&
+      Number.isFinite(slot.end) &&
+      slot.end > slot.start
+    )
+    .sort((a, b) => a.start - b.start);
+
+  // =====================================
+  // FIND AVAILABLE TIME
+  // =====================================
+
+  const availableSlots = [];
+
+  eligibleOriginals.forEach(original => {
+
+    const originalStart = Number(original.startMinutes);
+    const originalEnd = Number(original.endMinutes);
+
+    if (
+      !Number.isFinite(originalStart) ||
+      !Number.isFinite(originalEnd) ||
+      originalEnd <= originalStart
+    ) return;
+
+    let cursor = originalStart;
+
+    const overlappingBusySlots = occupiedSlots.filter(slot =>
+      slot.start < originalEnd &&
+      slot.end > originalStart
+    );
+
+    overlappingBusySlots.forEach(busy => {
+
+      const busyStart = Math.max(
+        busy.start,
+        originalStart
+      );
+
+      const busyEnd = Math.min(
+        busy.end,
+        originalEnd
+      );
+
+      if (busyStart > cursor) {
+        availableSlots.push({
+          original,
+          start: cursor,
+          end: busyStart
+        });
+      }
+
+      cursor = Math.max(cursor, busyEnd);
+
+    });
+
+    if (cursor < originalEnd) {
+      availableSlots.push({
+        original,
+        start: cursor,
+        end: originalEnd
+      });
+    }
+
+  });
+
+  availableSlots.sort((a, b) => a.start - b.start);
+
+  // =====================================
+  // PRIORITIZE OLDEST OBJECTIVES
+  // =====================================
+
+  activities.sort((a, b) =>
+    a.task.date.localeCompare(b.task.date)
+  );
+
+  // =====================================
+  // ALLOCATE INDIVIDUAL SESSIONS
+  // =====================================
+
+  activities.forEach(({
+    task,
+    duration,
+    title,
+    carryForwardDays,
+    remainingMinutes,
+    completedSessionMinutes
+  }) => {
+
+    let minutesLeft = remainingMinutes;
+    let sessionNumber = 0;
+
+    const startingCompletedMinutes = completedSessionMinutes;
+
+    for (const slot of availableSlots) {
+
+      if (minutesLeft <= 0) break;
+
+      const availableMinutes = slot.end - slot.start;
+
+      if (availableMinutes <= 0) continue;
+
+      const allocatedMinutes = Math.min(
+        availableMinutes,
+        minutesLeft
+      );
+
+      const start = slot.start;
+      const end = start + allocatedMinutes;
+
+      sessionNumber++;
+
+      const sessionId =
+        `session-${task.id}-${Math.round(startingCompletedMinutes)}-${sessionNumber}`;
+
+      scheduledEvents.push({
+
+        id: `scheduled-${sessionId}`,
+
+        sessionId,
+        sessionNumber,
+        sessionMinutes: allocatedMinutes,
+        sessionCompleted: false,
+
+        title,
+
+        type: task.readingType
+          ? "reading"
+          : "goal-activity",
+
+        readingType: task.readingType || null,
+
+        startMinutes: start,
+        endMinutes: end,
+
+        startTime: formatTime(start),
+        endTime: formatTime(end),
+
+        flexible: false,
+
+        goalId: task.goalId || null,
+        activityId: task.activityId || null,
+        dailyObjectiveId: task.id,
+
+        originalDate: task.date,
+        carriedFromDate: task.date,
+        carryForwardDays,
+
+        isOverdue: task.date < selectedDate,
+        isCarryForward: task.date < selectedDate,
+
+        target: task.target,
+        unit: task.unit || "",
+        achieved: task.achieved || 0,
+
+        estimatedMinutes: allocatedMinutes,
+        totalRemainingMinutes: remainingMinutes,
+
+        detail: `Session ${sessionNumber} · ${allocatedMinutes} minutes · Target: ${task.target} ${task.unit || ""}`
+
+      });
+
+      slot.start = end;
+      minutesLeft -= allocatedMinutes;
+
+    }
+
+    // =====================================
+    // KEEP UNFINISHED WORK IN THE QUEUE
+    // =====================================
+
+    if (minutesLeft > 0) {
+
+      unscheduledActivities.push({
+
+        id: `unscheduled-${task.id}`,
+
+        title,
+
+        type: "daily-objective",
+
+        goalId: task.goalId || null,
+        activityId: task.activityId || null,
+        dailyObjectiveId: task.id,
+
+        originalDate: task.date,
+        carriedFromDate: task.date,
+        carryForwardDays,
+
+        isOverdue: task.date < selectedDate,
+        isCarryForward: task.date < selectedDate,
+
+        readingType: task.readingType || null,
+
+        target: task.target,
+        unit: task.unit || "",
+        achieved: task.achieved || 0,
+
+        estimatedMinutes: minutesLeft,
+        originalEstimatedMinutes: duration,
+
+        scheduledMinutes: remainingMinutes - minutesLeft,
+
+        reason: `Only part of this activity could fit. ${minutesLeft} minutes remain. This work must carry forward until completed.`
+
+      });
+
+    }
+
+  });
+
+  // =====================================
+  // PRESERVE UNUSED FLEXIBLE TIME
+  // =====================================
+
+  const replacementEvents = [];
+
+  availableSlots.forEach((slot, index) => {
+
+    if (slot.start >= slot.end) return;
+
+    replacementEvents.push({
+
+      ...slot.original,
+
+      id: `${slot.original.id}-remaining-${index}`,
+
+      title: slot.original.type === "break"
+        ? slot.original.title
+        : "Unallocated personal time",
+
+      startMinutes: slot.start,
+      endMinutes: slot.end,
+
+      startTime: formatTime(slot.start),
+      endTime: formatTime(slot.end)
+
+    });
+
+  });
+
+  // =====================================
+  // REBUILD TIMETABLE
+  // =====================================
+
+  plan.schedule = [
+
+    ...plan.schedule.filter(item =>
+      !eligibleOriginals.has(item)
+    ),
+
+    ...scheduledEvents,
+
+    ...replacementEvents
+
+  ].sort((a, b) =>
+    a.startMinutes - b.startMinutes
+  );
+
+  plan.unscheduledActivities = unscheduledActivities;
+
+  console.log("ASCEND session-based scheduling:", {
+
+    date: selectedDate,
+
+    totalPendingObjectives: dailyObjectives.length,
+
+    fixedTimeObjectives: fixedObjectiveIds.size,
+
+    carryForwardObjectives: dailyObjectives.filter(
+      task => task.date < selectedDate
+    ).length,
+
+    scheduledSessions: scheduledEvents.length,
+
+    unscheduledObjectives: unscheduledActivities.length,
+
+    scheduledMinutes: scheduledEvents.reduce(
+      (total, item) =>
+        total + item.sessionMinutes,
+      0
+    )
+
+  });
+
+}
+
+// =====================================
+// RENDER GENERATED DAILY TIMELINE
+// =====================================
+
+function renderDailyTimeline() {
+
+  const plan = window.ascendWorkdayPlan;
+  const timeline = $("dailyTimeline");
+  const insights = $("dailyScheduleInsights");
+  const status = $("dailyScheduleStatus");
+
+  if (!timeline || !insights || !status) return;
+
+  const unscheduled = plan?.unscheduledActivities || [];
+
+  // =====================================
+  // EMPTY STATE
+  // =====================================
+
+  if (
+    !plan ||
+    (
+      (!Array.isArray(plan.schedule) || !plan.schedule.length) &&
+      !unscheduled.length
+    )
+  ) {
+
+    timeline.innerHTML = `
+      <div class="empty-state">
+        <p>No timetable generated yet.</p>
+        <small>Plan your day to see your schedule here.</small>
+      </div>
+    `;
+
+    insights.innerHTML = "";
+    status.textContent = "Not planned";
+
+    const bedtime = $("recommendedBedtime");
+    const wakeTime = $("recommendedWakeTime");
+    const sleepDuration = $("recommendedSleepDuration");
+    const sleepMessage = $("sleepRecommendationMessage");
+
+    if (bedtime) bedtime.textContent = "—";
+    if (wakeTime) wakeTime.textContent = "—";
+    if (sleepDuration) sleepDuration.textContent = "—";
+
+    if (sleepMessage) {
+      sleepMessage.textContent =
+        "Plan your day to receive sleep recommendations.";
+    }
+
+    const availableTimeDisplay = $("availableTimeDisplay");
+    const sleepTargetDisplay = $("sleepTargetDisplay");
+
+    if (availableTimeDisplay) availableTimeDisplay.textContent = "—";
+    if (sleepTargetDisplay) sleepTargetDisplay.textContent = "—";
+
+    const heading = $("dailyPlanHeading");
+    const description = $("dailyPlanDescription");
+
+    if (heading) heading.textContent = "Your day is not planned yet.";
+
+    if (description) {
+      description.textContent =
+        "Create a timetable to organize your commitments.";
+    }
+
+    return;
+  }
+
+  // =====================================
+  // HELPERS
+  // =====================================
+
+  const formatTime = minutes => {
+
+    const normalized = ((minutes % 1440) + 1440) % 1440;
+
+    const hours = Math.floor(normalized / 60);
+    const mins = normalized % 60;
+    const period = hours >= 12 ? "PM" : "AM";
+
+    return `${hours % 12 || 12}:${String(mins).padStart(2, "0")} ${period}`;
+  };
+
+  const formatDuration = minutes => {
+
+    const safeMinutes = Math.max(
+      0,
+      Math.round(Number(minutes) || 0)
+    );
+
+    const hours = Math.floor(safeMinutes / 60);
+    const mins = safeMinutes % 60;
+
+    if (hours && mins) return `${hours}h ${mins}m`;
+    if (hours) return `${hours}h`;
+
+    return `${mins}m`;
+  };
+
+  const escapeHTML = value =>
+    String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[char]);
+
+  const getObjective = item => {
+
+    if (!item.dailyObjectiveId) return null;
+
+    return (data.daily || []).find(
+      task => task.id === item.dailyObjectiveId
+    ) || null;
+  };
+
+  const getCompletedSessionMinutes = task => {
+
+    return (task?.completedSessions || []).reduce(
+      (total, session) => {
+
+        if (session?.completed !== true) return total;
+
+        return total + Math.max(
+          0,
+          Number(session.minutes) || 0
+        );
+      },
+      0
+    );
+  };
+
+  const isCompleted = task =>
+    Number(task?.achieved || 0) >=
+    (Number(task?.target) || 1);
+
+  // =====================================
+  // SORT TIMETABLE
+  // =====================================
+
+  const schedule = [...(plan.schedule || [])].sort((a, b) => {
+
+    if (a.type === "sleep" && b.type !== "sleep") return 1;
+    if (b.type === "sleep" && a.type !== "sleep") return -1;
+
+    return Number(a.startMinutes || 0) -
+      Number(b.startMinutes || 0);
+  });
+
+  const activities = schedule.filter(
+    item => item.type !== "sleep"
+  );
+
+  const totalScheduledMinutes = activities.reduce(
+    (total, item) =>
+      total + Math.max(
+        0,
+        Number(item.endMinutes || 0) -
+        Number(item.startMinutes || 0)
+      ),
+    0
+  );
+
+  // =====================================
+  // COLLECT UNIQUE OBJECTIVES
+  // =====================================
+
+  const linkedObjectives = new Map();
+
+  activities.forEach(item => {
+
+    const task = getObjective(item);
+
+    if (task) linkedObjectives.set(task.id, task);
+  });
+
+  unscheduled.forEach(item => {
+
+    const task = (data.daily || []).find(
+      daily => daily.id === item.dailyObjectiveId
+    );
+
+    if (task) linkedObjectives.set(task.id, task);
+  });
+
+  const allLinkedObjectives = [...linkedObjectives.values()];
+
+  const completedDailyObjectives =
+    allLinkedObjectives.filter(isCompleted);
+
+  const dailyCompletionPercentage =
+    allLinkedObjectives.length
+      ? Math.round(
+          completedDailyObjectives.length /
+          allLinkedObjectives.length * 100
+        )
+      : 0;
+
+  const goalObjectives = new Map();
+
+  activities.forEach(item => {
+
+    if (item.type !== "goal-activity") return;
+
+    const task = getObjective(item);
+
+    if (task) goalObjectives.set(task.id, task);
+  });
+
+  const completedGoalObjectives =
+    [...goalObjectives.values()].filter(isCompleted);
+
+  const completionPercentage =
+    goalObjectives.size
+      ? Math.round(
+          completedGoalObjectives.length /
+          goalObjectives.size * 100
+        )
+      : 0;
+
+  const isOtherDay = plan.dayType === "other";
+
+  // =====================================
+  // INSIGHTS
+  // =====================================
+
+  status.textContent = "Planned";
+
+  insights.innerHTML = `
+    <div class="daily-insight-card">
+      <span>Day type</span>
+      <strong>${isOtherDay ? "Other day" : "Normal working day"}</strong>
+    </div>
+
+    <div class="daily-insight-card">
+      <span>Scheduled activities</span>
+      <strong>${activities.length}</strong>
+    </div>
+
+    <div class="daily-insight-card">
+      <span>Planned time</span>
+      <strong>${formatDuration(totalScheduledMinutes)}</strong>
+    </div>
+
+    <div class="daily-insight-card">
+      <span>Daily objectives completed</span>
+      <strong>
+        ${completedDailyObjectives.length}/${allLinkedObjectives.length}
+      </strong>
+    </div>
+  `;
+
+  // =====================================
+  // SESSION COMPLETION HANDLER
+  // =====================================
+
+  if (!timeline.dataset.sessionHandlerInitialized) {
+
+    timeline.addEventListener("change", async event => {
+
+      const checkbox = event.target.closest(
+        "[data-session-completion]"
+      );
+
+      if (!checkbox) return;
+
+      const sessionId = checkbox.dataset.sessionCompletion;
+
+      const currentPlan = window.ascendWorkdayPlan;
+
+      const session = currentPlan?.schedule?.find(
+        item => item.sessionId === sessionId
+      );
+
+      if (!session) {
+        toast("Could not find this scheduled session.");
+        renderDailyTimeline();
+        return;
+      }
+
+      const task = (data.daily || []).find(
+        item => item.id === session.dailyObjectiveId
+      );
+
+      if (!task) {
+        toast("Could not find the linked daily objective.");
+        renderDailyTimeline();
+        return;
+      }
+
+      task.completedSessions = Array.isArray(task.completedSessions)
+        ? task.completedSessions
+        : [];
+
+      const existingRecord = task.completedSessions.find(
+        item => item.sessionId === sessionId
+      );
+
+      if (checkbox.checked) {
+
+        if (!existingRecord) {
+
+          task.completedSessions.push({
+            sessionId,
+            minutes: Number(
+              session.sessionMinutes ||
+              session.estimatedMinutes ||
+              (
+                Number(session.endMinutes) -
+                Number(session.startMinutes)
+              )
+            ),
+            completed: true,
+            completedAt: new Date().toISOString(),
+            date: currentPlan.date
+          });
+
+        } else {
+
+          existingRecord.completed = true;
+          existingRecord.completedAt = new Date().toISOString();
+
+        }
+
+      } else {
+
+        task.completedSessions = task.completedSessions.filter(
+          item => item.sessionId !== sessionId
+        );
+
+      }
+
+      try {
+
+        // Rebuild workday timetable from its original commitments.
+        if (
+  Array.isArray(currentPlan.baseSchedule) &&
+  typeof refreshSavedDailyPlan === "function"
+) {
+
+          refreshSavedDailyPlan(
+            currentPlan,
+            currentPlan.date
+          );
+
+        }
+
+        await save();
+
+        if (typeof renderDaily === "function") {
+          renderDaily();
+        }
+
+        if (typeof renderGoals === "function") {
+          renderGoals();
+        }
+
+        if (typeof renderDashboard === "function") {
+          renderDashboard();
+        }
+
+        if (typeof renderAnalytics === "function") {
+          renderAnalytics();
+        }
+
+        if (typeof renderRecommendations === "function") {
+          renderRecommendations();
+        }
+
+        renderDailyTimeline();
+
+        toast(
+          checkbox.checked
+            ? "Session completed and progress saved."
+            : "Session reopened and remaining time restored."
+        );
+
+      } catch (error) {
+
+        console.error("Unable to save session progress:", error);
+
+        toast("Unable to save session progress. Please try again.");
+
+        renderDailyTimeline();
+      }
+
+    });
+
+    timeline.dataset.sessionHandlerInitialized = "true";
+  }
+
+  // =====================================
+  // BUILD TIMETABLE ROWS
+  // =====================================
+
+  const timetableRows = schedule.map(item => {
+
+    const task = getObjective(item);
+
+    const start = formatTime(item.startMinutes);
+    const end = formatTime(item.endMinutes);
+
+    const nextDay = Number(item.endMinutes) >= 1440;
+
+    const duration = Math.max(
+      0,
+      Number(item.endMinutes || 0) -
+      Number(item.startMinutes || 0)
+    );
+
+    const sessionRecord = task && item.sessionId
+      ? (task.completedSessions || []).find(
+          session => session.sessionId === item.sessionId
+        )
+      : null;
+
+    const sessionCompleted =
+      sessionRecord?.completed === true;
+
+    const objectiveCompleted = task && isCompleted(task);
+
+    const isGoalActivity =
+      item.type === "goal-activity" && Boolean(task);
+
+    const isCarriedForward =
+      task && task.date < plan.date;
+
+    const target = task
+      ? `${formatNumber(task.target)} ${escapeHTML(task.unit || "")}`
+      : item.type === "sleep"
+        ? `${plan.sleepHours || 8} hours`
+        : "—";
+
+    const detail = item.detail
+      ? escapeHTML(item.detail)
+      : "";
+
+    let activityType = "Daily routine";
+
+    if (item.type === "goal-activity") {
+      activityType = "Personal goal";
+    } else if (item.type === "reading") {
+      activityType = "Reading";
+    } else if (item.type === "daily-objective") {
+      activityType = "Daily objective";
+    } else if (item.type === "sleep") {
+      activityType = "Rest";
+    } else if (item.type === "wake") {
+      activityType = "Start of day";
+    } else if (item.type === "preparation") {
+      activityType = "Morning preparation";
+    } else if (item.type === "work") {
+      activityType = "Work commitment";
+    } else if (item.type === "break") {
+      activityType = "Break";
+    } else if (item.type === "travel") {
+      activityType = "Travel";
+    } else if (item.type === "personal") {
+      activityType = "Personal time";
+    } else if (item.type === "other-activity") {
+      activityType = "Additional activity";
+    }
+
+    let checkboxHTML = "—";
+
+    if (task && item.sessionId) {
+
+      checkboxHTML = `
+        <label class="timeline-completion-control">
+          <input
+            type="checkbox"
+            data-session-completion="${escapeHTML(item.sessionId)}"
+            ${sessionCompleted ? "checked" : ""}
+            aria-label="Mark session ${item.sessionNumber || ""} completed"
+          >
+          <span class="timeline-checkmark"></span>
+        </label>
+      `;
+
+    } else if (objectiveCompleted) {
+
+      checkboxHTML = `
+        <span class="timeline-no-checkbox">Objective completed</span>
+      `;
+    }
+
+    return `
+      <tr class="
+        daily-timetable-row
+        ${sessionCompleted ? "is-completed" : ""}
+        ${isGoalActivity ? "is-goal-activity" : ""}
+      ">
+
+        <td class="daily-table-time">
+          <strong>${start}</strong>
+          <span>
+            ${end}${nextDay ? " (+1 day)" : ""}
+          </span>
+        </td>
+
+        <td class="daily-table-activity">
+          <strong>
+            ${escapeHTML(item.title || "Scheduled activity")}
+          </strong>
+
+          <small>${activityType}</small>
+
+          ${item.sessionId ? `
+            <small>Session ${item.sessionNumber || ""} · ${formatDuration(item.sessionMinutes || duration)}</small>
+          ` : ""}
+
+          ${isCarriedForward ? `
+            <small class="carry-forward-badge">
+              Carried Forward · Originally due ${escapeHTML(task.date)}
+            </small>
+          ` : ""}
+
+          ${detail ? `
+            <small class="daily-table-detail">${detail}</small>
+          ` : ""}
+        </td>
+
+        <td class="daily-table-target">
+          ${target}
+        </td>
+
+        <td class="daily-table-duration">
+          ${formatDuration(duration)}
+        </td>
+
+        <td class="daily-table-checkbox">
+          ${checkboxHTML}
+        </td>
+
+      </tr>
+    `;
+  });
+
+  // =====================================
+  // RENDER TIMETABLE
+  // =====================================
+
+  timeline.innerHTML = `
+    <div class="daily-table-wrapper">
+
+      <table class="daily-timetable-table">
+
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Activity</th>
+            <th>Target</th>
+            <th>Duration</th>
+            <th class="daily-table-status-heading">Done</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${timetableRows.join("")}
+        </tbody>
+
+      </table>
+
+    </div>
+
+    <div class="daily-table-progress">
+
+      <div class="daily-table-progress-heading">
+        <div>
+          <strong>Daily planner progress</strong>
+          <small>Completion of unique linked daily objectives</small>
+        </div>
+
+        <strong class="daily-table-progress-value">
+          ${completedDailyObjectives.length}/${allLinkedObjectives.length}
+          (${dailyCompletionPercentage}%)
+        </strong>
+      </div>
+
+      <div class="daily-table-progress-track">
+        <div
+          class="daily-table-progress-fill"
+          style="width:${dailyCompletionPercentage}%"
+        ></div>
+      </div>
+
+    </div>
+
+    <div class="daily-table-progress">
+
+      <div class="daily-table-progress-heading">
+        <div>
+          <strong>Personal goal progress</strong>
+          <small>Completion of unique scheduled goal objectives</small>
+        </div>
+
+        <strong class="daily-table-progress-value">
+          ${completedGoalObjectives.length}/${goalObjectives.size}
+          (${completionPercentage}%)
+        </strong>
+      </div>
+
+      <div class="daily-table-progress-track">
+        <div
+          class="daily-table-progress-fill"
+          style="width:${completionPercentage}%"
+        ></div>
+      </div>
+
+    </div>
+  `;
+
+  // =====================================
+  // UNSCHEDULED COMMITMENTS
+  // =====================================
+
+  if (unscheduled.length) {
+
+    const unscheduledHTML = `
+      <section class="unscheduled-commitments">
+
+        <div class="unscheduled-heading">
+          <div>
+            <h3>Unscheduled commitments</h3>
+            <p>
+              These objectives could not be fitted into
+              the available timetable. They remain part of your goals.
+            </p>
+          </div>
+
+          <span class="unscheduled-count">
+            ${unscheduled.length}
+          </span>
+        </div>
+
+        <div class="unscheduled-list">
+
+          ${unscheduled.map(item => {
+
+            const task = (data.daily || []).find(
+              daily => daily.id === item.dailyObjectiveId
+            );
+
+            if (!task) return "";
+
+            const completed = isCompleted(task);
+
+            const target = `${formatNumber(task.target)} ${
+              escapeHTML(task.unit || "")
+            }`;
+
+            const completedMinutes =
+              getCompletedSessionMinutes(task);
+
+            return `
+              <div class="unscheduled-item ${completed ? "is-completed" : ""}">
+
+                <div class="unscheduled-item-main">
+
+                  <div class="unscheduled-item-details">
+                    <strong>${escapeHTML(item.title)}</strong>
+
+                    <small>Target: ${target}</small>
+
+                    <small>
+                      Session time completed: ${formatDuration(completedMinutes)}
+                    </small>
+
+                    ${item.originalDate ? `
+                      <small>
+                        Original date: ${escapeHTML(item.originalDate)}
+                      </small>
+                    ` : ""}
+
+                    <small class="unscheduled-reason">
+                      ${escapeHTML(item.reason || "No time allocated.")}
+                    </small>
+                  </div>
+
+                </div>
+
+                <span class="unscheduled-status">
+                  ${completed ? "Objective completed" : "Pending"}
+                </span>
+
+              </div>
+            `;
+
+          }).join("")}
+
+        </div>
+
+      </section>
+    `;
+
+    timeline.insertAdjacentHTML("beforeend", unscheduledHTML);
+  }
+
+  // =====================================
+  // SLEEP AND WAKE-UP RECOMMENDATIONS
+  // =====================================
+
+  const bedtime = $("recommendedBedtime");
+  const wakeTime = $("recommendedWakeTime");
+  const sleepDuration = $("recommendedSleepDuration");
+  const sleepMessage = $("sleepRecommendationMessage");
+
+  if (bedtime) bedtime.textContent = plan.bedtime || "—";
+  if (wakeTime) wakeTime.textContent = plan.wakeTime || "—";
+
+  if (sleepDuration) {
+    sleepDuration.textContent =
+      plan.sleepHours != null
+        ? `${plan.sleepHours} hours`
+        : "Not calculated";
+  }
+
+  if (sleepMessage) {
+    sleepMessage.textContent = plan.sleepHours != null
+      ? `ASCEND has calculated ${plan.sleepHours} hours of sleep.`
+      : "Sleep recommendations are not calculated for this day type.";
+  }
+
+  const availableTimeDisplay = $("availableTimeDisplay");
+  const sleepTargetDisplay = $("sleepTargetDisplay");
+
+  if (availableTimeDisplay) {
+    availableTimeDisplay.textContent = "Calculated";
+  }
+
+  if (sleepTargetDisplay) {
+    sleepTargetDisplay.textContent =
+      plan.sleepHours != null
+        ? `${plan.sleepHours} hours`
+        : "—";
+  }
+
+  // =====================================
+  // DAILY PLAN DESCRIPTION
+  // =====================================
+
+  const heading = $("dailyPlanHeading");
+  const description = $("dailyPlanDescription");
+
+  if (heading) {
+    heading.textContent = "Your day is planned.";
+  }
+
+  if (description) {
+    description.textContent = isOtherDay
+      ? "Your personal day is organized around your daily objectives and additional activities. Mark each session complete as you progress."
+      : "Follow your timetable and mark each personal goal session complete as you finish it.";
+  }
+
+  if (window.lucide) {
+    lucide.createIcons();
+  }
+}
+
+function refreshSavedDailyPlan(plan, date) {
+
+  if (!plan || !Array.isArray(plan.baseSchedule)) {
+    return false;
+  }
+
+  const selectedDate = date || plan.date;
+
+  const now = new Date();
+
+  const todayDate = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0")
+  ].join("-");
+
+  const formatTime = minutes => {
+
+    const normalized = ((minutes % 1440) + 1440) % 1440;
+
+    const hours = Math.floor(normalized / 60);
+    const mins = normalized % 60;
+
+    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+  };
+
+  // =====================================
+  // COMPLETED SESSION MINUTES
+  // =====================================
+
+  const getCompletedSessionMinutes = item => {
+
+    if (!Array.isArray(item.completedSessions)) {
+      return 0;
+    }
+
+    return item.completedSessions.reduce((total, session) => {
+
+      if (session.completed !== true) {
+        return total;
+      }
+
+      const minutes = Number(session.minutes || 0);
+
+      return total + (
+        Number.isFinite(minutes) && minutes > 0
+          ? minutes
+          : 0
+      );
+
+    }, 0);
+  };
+
+  // =====================================
+  // GET OBJECTIVE REMAINING MINUTES
+  // =====================================
+
+  const getRemainingObjectiveMinutes = item => {
+
+    const goal = (data.goals || []).find(
+      goal => goal.id === item.goalId
+    );
+
+    const activity = item.activityId
+      ? (goal?.activities || []).find(
+          activity => activity.id === item.activityId
+        )
+      : null;
+
+    const duration = Number(
+      item.estimatedMinutes ??
+      activity?.estimatedMinutes ??
+      activity?.durationMinutes ??
+      0
+    );
+
+    if (!Number.isFinite(duration) || duration <= 0) {
+      return 0;
+    }
+
+    const target = Math.max(
+      1,
+      Number(item.target) || 1
+    );
+
+    const achieved = Math.min(
+      target,
+      Math.max(0, Number(item.achieved) || 0)
+    );
+
+    const remainingRatio = (target - achieved) / target;
+
+    const remainingBeforeSessions = Math.ceil(
+      duration * remainingRatio
+    );
+
+    const completedSessionMinutes =
+      getCompletedSessionMinutes(item);
+
+    return Math.max(
+      0,
+      remainingBeforeSessions - completedSessionMinutes
+    );
+  };
+
+  // =====================================
+  // REBUILD FROM ORIGINAL TIMETABLE
+  // =====================================
+
+  const refreshedPlan = {
+
+    ...plan,
+
+    date: selectedDate,
+
+    schedule: plan.baseSchedule.map(item => ({ ...item })),
+
+    unscheduledActivities: []
+
+  };
+
+  // =====================================
+  // RECALCULATE WAKE TIME
+  // =====================================
+
+  if (refreshedPlan.planningSettings) {
+
+    const settings = refreshedPlan.planningSettings;
+
+    const bedtime = Number(settings.bedtimeMinutes ?? 1260);
+
+    const latestWakeTime = Number(
+      settings.latestWakeTimeMinutes ?? 420
+    );
+
+    const earliestWakeTime = Number(
+      settings.earliestWakeTimeMinutes ?? 300
+    );
+
+    const minimumSleepMinutes = Number(
+      settings.minimumSleepMinutes ?? 480
+    );
+
+    const isWorkday = refreshedPlan.dayType === "workday";
+
+    // =====================================
+    // COUNT ONLY ELIGIBLE OBJECTIVES
+    // =====================================
+
+    const eligibleObjectives = (data.daily || []).filter(item => {
+
+      if (!item || !item.id || !item.date) {
+        return false;
+      }
+
+      if (item.date > selectedDate) {
+        return false;
+      }
+
+      if (
+        selectedDate > todayDate &&
+        item.date >= todayDate
+      ) {
+        return false;
+      }
+
+      if (
+        item.completed === true ||
+        item.status === "completed"
+      ) {
+        return false;
+      }
+
+      const eligible =
+        item.goalId ||
+        item.activityId ||
+        item.readingType === "bible" ||
+        item.readingType === "book";
+
+      if (!eligible) {
+        return false;
+      }
+
+      const target = Math.max(
+        1,
+        Number(item.target) || 1
+      );
+
+      const achieved = Math.max(
+        0,
+        Number(item.achieved) || 0
+      );
+
+      return achieved < target;
+
+    });
+
+    // =====================================
+    // WORKDAY WAKE-TIME CALCULATION
+    // =====================================
+
+    if (isWorkday) {
+
+      const preparationStart = Number(
+        settings.preparationStartMinutes
+      );
+
+      const commuteHomeEnd = Number(
+        settings.commuteHomeEndMinutes
+      );
+
+      const requiredGoalMinutes = eligibleObjectives.reduce(
+        (total, item) => {
+
+          return total + getRemainingObjectiveMinutes(item);
+
+        },
+        0
+      );
+
+      const morningAvailable = Number.isFinite(preparationStart)
+        ? Math.max(0, preparationStart - latestWakeTime)
+        : 0;
+
+      const eveningAvailable = Number.isFinite(commuteHomeEnd)
+        ? Math.max(0, bedtime - commuteHomeEnd)
+        : 0;
+
+      const flexibleBreakMinutes =
+
+        settings.integrateGoalsInBreaks === true ||
+        refreshedPlan.integrateGoalsInBreaks === true
+
+          ? refreshedPlan.baseSchedule
+
+              .filter(item =>
+                item.type === "break" &&
+                item.flexible === true
+              )
+
+              .reduce((total, item) => {
+
+                const start = Number(item.startMinutes);
+                const end = Number(item.endMinutes);
+
+                if (
+                  !Number.isFinite(start) ||
+                  !Number.isFinite(end)
+                ) {
+                  return total;
+                }
+
+                return total + Math.max(0, end - start);
+
+              }, 0)
+
+          : 0;
+
+      const availableAtLatestWake =
+        morningAvailable +
+        eveningAvailable +
+        flexibleBreakMinutes;
+
+      const additionalMorningTime = Math.max(
+        0,
+        requiredGoalMinutes - availableAtLatestWake
+      );
+
+      let wakeTime = Math.max(
+        earliestWakeTime,
+        latestWakeTime - additionalMorningTime
+      );
+
+      const earliestAllowedBySleep =
+        bedtime - (1440 - minimumSleepMinutes);
+
+      wakeTime = Math.max(
+        wakeTime,
+        earliestAllowedBySleep,
+        earliestWakeTime
+      );
+
+      refreshedPlan.wakeTime = formatTime(wakeTime);
+
+      refreshedPlan.sleepHours =
+        (wakeTime + 1440 - bedtime) / 60;
+
+      // UPDATE SLEEP AND MORNING PERSONAL TIME
+
+      refreshedPlan.schedule.forEach(item => {
+
+        if (item.type === "sleep") {
+
+          item.endMinutes = wakeTime + 1440;
+          item.endTime = formatTime(wakeTime);
+
+        }
+
+        if (
+          item.type === "personal" &&
+          Number.isFinite(preparationStart) &&
+          Number(item.endMinutes) === preparationStart &&
+          Number.isFinite(Number(item.startMinutes)) &&
+          Number(item.startMinutes) <= latestWakeTime
+        ) {
+
+          item.startMinutes = wakeTime;
+          item.startTime = formatTime(wakeTime);
+
+        }
+
+      });
+
+    }
+
+    // =====================================
+    // OTHER DAY WAKE-TIME CALCULATION
+    // =====================================
+
+    else {
+
+      // Fixed appointments and manual activities
+      // consume time that cannot be used for objectives.
+
+      const fixedMinutes = refreshedPlan.baseSchedule.reduce(
+        (total, item) => {
+
+          const isFixed =
+            item.type === "other-activity" ||
+            (
+              item.type === "daily-objective" &&
+              item.dailyObjectiveId
+            ) ||
+            item.flexible === false;
+
+          if (!isFixed) {
+            return total;
+          }
+
+          const start = Number(item.startMinutes);
+          const end = Number(item.endMinutes);
+
+          if (
+            !Number.isFinite(start) ||
+            !Number.isFinite(end) ||
+            end <= start
+          ) {
+            return total;
+          }
+
+          const overlapStart = Math.max(
+            start,
+            latestWakeTime
+          );
+
+          const overlapEnd = Math.min(
+            end,
+            bedtime
+          );
+
+          return total + Math.max(
+            0,
+            overlapEnd - overlapStart
+          );
+
+        },
+        0
+      );
+
+      // Fixed-time objectives already have their own
+      // timetable slots. Do not count them as flexible work.
+
+      const fixedObjectiveIds = new Set(
+        Array.isArray(refreshedPlan.fixedObjectiveIds)
+          ? refreshedPlan.fixedObjectiveIds
+          : []
+      );
+
+      const flexibleObjectives = eligibleObjectives.filter(
+        item => !fixedObjectiveIds.has(item.id)
+      );
+
+      const requiredGoalMinutes = flexibleObjectives.reduce(
+        (total, item) => {
+
+          return total + getRemainingObjectiveMinutes(item);
+
+        },
+        0
+      );
+
+      // Available time between the latest wake time
+      // and bedtime, excluding fixed commitments.
+
+      const availableAtLatestWake = Math.max(
+        0,
+        bedtime - latestWakeTime - fixedMinutes
+      );
+
+      const additionalMorningTime = Math.max(
+        0,
+        requiredGoalMinutes - availableAtLatestWake
+      );
+
+      let wakeTime = Math.max(
+        earliestWakeTime,
+        latestWakeTime - additionalMorningTime
+      );
+
+      // Protect the minimum eight-hour sleep period.
+
+      const earliestAllowedBySleep =
+        bedtime - (1440 - minimumSleepMinutes);
+
+      wakeTime = Math.max(
+        wakeTime,
+        earliestAllowedBySleep,
+        earliestWakeTime
+      );
+
+      refreshedPlan.wakeTime = formatTime(wakeTime);
+
+      refreshedPlan.sleepHours =
+        (wakeTime + 1440 - bedtime) / 60;
+
+      // UPDATE SLEEP BLOCK
+
+      refreshedPlan.schedule.forEach(item => {
+
+        if (item.type === "sleep") {
+
+          item.endMinutes = wakeTime + 1440;
+          item.endTime = formatTime(wakeTime);
+
+        }
+
+        // UPDATE THE MAIN PERSONAL-TIME BLOCK
+
+        if (
+          item.type === "personal" &&
+          Number(item.endMinutes) === bedtime
+        ) {
+
+          item.startMinutes = wakeTime;
+          item.startTime = formatTime(wakeTime);
+
+        }
+
+      });
+
+    }
+
+  }
+
+  // =====================================
+  // REBUILD GOAL SESSIONS
+  // =====================================
+
+  scheduleDailyGoalActivities(refreshedPlan);
+
+  // =====================================
+  // SAVE REFRESHED PLAN
+  // =====================================
+
+  data.dailyPlans = data.dailyPlans || {};
+
+  data.dailyPlans[selectedDate] = refreshedPlan;
+
+  window.ascendWorkdayPlan = refreshedPlan;
+
+  save();
+
+  return true;
+
+}
+
+
+
+function updateDailySelectedDate(date) {
+
+  if (!date) return;
+
+  selectedDate = date;
+
+  data.dailyPlans = data.dailyPlans || {};
+
+  // RESTORE THE PLAN FOR THE SELECTED DATE
+  let savedPlan = data.dailyPlans[date] || null;
+
+  // REFRESH THE SAVED PLAN
+  if (savedPlan) {
+
+    refreshSavedDailyPlan(savedPlan, date);
+
+    // Retrieve the refreshed version.
+    savedPlan = data.dailyPlans[date] || savedPlan;
+
+  }
+
+  window.ascendWorkdayPlan = savedPlan;
+
+  // UPDATE PLAN BUTTON TEXT
+  const hasSavedPlan = Boolean(savedPlan);
+
+  const planButtonText = $("planDayBtnText");
+
+  if (planButtonText) {
+    planButtonText.textContent = hasSavedPlan
+      ? "Replan My Day"
+      : "Plan My Day";
+  }
+
+  // SYNCHRONIZE PLAN DATE
+  const planDate = $("dailyPlanDate");
+
+  if (planDate) {
+    planDate.value = date;
+  }
+
+  // REFRESH DAILY OBJECTIVES
+  renderDaily();
+
+  const navigation = $("dailyPlannerNavigation");
+
+  if (window.ascendWorkdayPlan) {
+
+    if (navigation) navigation.hidden = false;
+
+    renderDailyTimeline();
+
+    setDailyView("timeline");
+
+  } else {
+
+    if (navigation) navigation.hidden = true;
+
+    renderDailyTimeline();
+
+  }
+
+}
+
+function updateDailyActivityCount() {
+  const countDisplay = $("scheduledActivityCount");
+  if (!countDisplay) return;
+
+  const count = (data.daily || []).filter(item =>
+    item.date === selectedDate
+  ).length;
+
+  countDisplay.textContent = String(count);
 }
 
 // =====================================
 // PART 3: INTERACTIVE CALENDAR
 // =====================================
-
 function initializeCalendar() {
 
-  // SELECT CALENDAR DATE
+  // SYNCHRONIZE PLAN MY DAY DATE
 
-  $("calendarDays").addEventListener("click", event => {
+  const planDate = $("dailyPlanDate");
 
-    const button = event.target.closest("[data-date]");
+  if (planDate) {
 
-    if (!button) return;
+    planDate.addEventListener("change", () => {
 
-    selectedDate = button.dataset.date;
+      updateDailySelectedDate(planDate.value);
 
-    $("dailyDate").value = selectedDate;
-
-    populateDailyDropdown();
-
-    renderCalendar();
-
-    renderDaily();
-
-  });
-
-  // PREVIOUS MONTH
-
-  $("prevMonth").addEventListener("click", () => {
-
-    calendarMonth--;
-
-    if (calendarMonth < 0) {
-
-      calendarMonth = 11;
-
-      calendarYear--;
-
-    }
-
-    renderCalendar();
-
-  });
-
-  // NEXT MONTH
-
-  $("nextMonth").addEventListener("click", () => {
-
-    calendarMonth++;
-
-    if (calendarMonth > 11) {
-
-      calendarMonth = 0;
-
-      calendarYear++;
-
-    }
-
-    renderCalendar();
-
-  });
-
-}
-
-// =====================================
-// DISPLAY CALENDAR
-// =====================================
-
-function renderCalendar() {
-
-  const firstDay = new Date(
-    calendarYear,
-    calendarMonth,
-    1
-  ).getDay();
-
-  const daysInMonth = new Date(
-    calendarYear,
-    calendarMonth + 1,
-    0
-  ).getDate();
-
-  $("calendarTitle").textContent =
-    `${MONTHS[calendarMonth]} ${calendarYear}`;
-
-  let html = "";
-
-  // Empty spaces before first day
-
-  for (let i = 0; i < firstDay; i++) {
-
-    html += `
-      <div class="day empty"></div>
-    `;
+    });
 
   }
 
-  // Generate calendar dates
-
-  for (let day = 1; day <= daysInMonth; day++) {
-
-    const date =
-
-      `${calendarYear}-${String(calendarMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-
-    const hasTasks = data.daily.some(
-      task => task.date === date
-    );
-
-    const selected = date === selectedDate;
-
-    const today = date === localDate();
-
-    const completedTasks = data.daily.filter(
-      task =>
-        task.date === date &&
-        taskProgress(task) >= 100
-    ).length;
-
-    html += `
-
-      <button
-
-        class="day
-
-          ${selected ? "selected" : ""}
-
-          ${today ? "today" : ""}
-
-          ${hasTasks ? "has-tasks" : ""}
-
-          ${hasTasks && completedTasks === data.daily.filter(t => t.date === date).length
-            ? "day-completed"
-            : ""}"
-
-        data-date="${date}">
-
-        ${day}
-
-      </button>
-
-    `;
-
-  }
-
-  $("calendarDays").innerHTML = html;
-
 }
-
 // =====================================
 // DAILY PROGRESS SUMMARY
 // =====================================
@@ -3645,7 +5667,6 @@ function initializeTheme() {
   });
 
 }
-
 // =====================================
 // RENDER ALL APPLICATION SECTIONS
 // =====================================
@@ -3656,10 +5677,6 @@ function renderAll() {
 
   renderMonths();
 
-  renderCalendar();
-
-  populateDailyDropdown();
-
   renderDaily();
 
   renderDashboard();
@@ -3669,19 +5686,38 @@ function renderAll() {
   renderRecommendations();
 
   if (window.lucide) {
-
     lucide.createIcons();
-
   }
 
 }
 
-// =====================================
-// INITIALIZE APPLICATION
-// =====================================
-// =====================================
-// INITIALIZE APPLICATION
-// =====================================
+function initializeDailyDateWatcher() {
+
+  // Prevent multiple date watchers.
+  if (window.ascendDailyDateWatcher) {
+    clearInterval(window.ascendDailyDateWatcher);
+  }
+
+  let lastKnownDate = getTodayLocalDate();
+
+  window.ascendDailyDateWatcher = setInterval(() => {
+
+    const currentDate = getTodayLocalDate();
+
+    // Do nothing if the date has not changed.
+    if (currentDate === lastKnownDate) {
+      return;
+    }
+
+    // Record the new date.
+    lastKnownDate = currentDate;
+
+    // Automatically select and refresh the new day.
+    updateDailySelectedDate(currentDate);
+
+  }, 30000);
+
+}
 
 async function initializeApp() {
 
@@ -3708,7 +5744,31 @@ async function initializeApp() {
 
   initializeMobileNavigation();
 
+  initializeDailyNavigation();
+
+  initializeDailyPlanning();
+
+  // GET TODAY'S DATE
+  const today = getTodayLocalDate();
+
+  // RESTORE TODAY'S SAVED PLAN
+  data.dailyPlans = data.dailyPlans || {};
+
+  const todayPlan = data.dailyPlans[today];
+
+  if (todayPlan) {
+    refreshSavedDailyPlan(todayPlan, today);
+  }
+
+  // SELECT TODAY
+  updateDailySelectedDate(today);
+
+  // RENDER APP
   renderAll();
+
+  // START AUTOMATIC MIDNIGHT DETECTION
+  initializeDailyDateWatcher();
+
 }
 
 // =====================================
@@ -4358,7 +6418,6 @@ document.addEventListener(
 // =============================================
 // ASCEND SMART GOAL SUGGESTION ENGINE
 // =============================================
-
 (function initializeSmartGoalSuggestions() {
 
   const $ = id => document.getElementById(id);
@@ -4385,212 +6444,122 @@ document.addEventListener(
 
   // ---------------------------------------------
   // GOAL TEMPLATE LIBRARY
+  // Only Bible and personal development books
+  // have special planning extensions.
   // ---------------------------------------------
 
   const goalTemplates = {
 
-    "Spirituality": [
-      { title: "Read the entire Bible" },
-      { title: "Read the New Testament" },
-      { title: "Complete a Bible study programme" },
-      { title: "Develop a daily prayer routine" },
-      { title: "Memorise scripture" },
-      { title: "Complete a devotional programme" },
-      { title: "Read the Quran" },
-      { title: "Develop a meditation routine" }
-    ],
+  "Spirituality": [
+    {
+      title: "Read the entire Bible",
+      biblePlan: true
+    },
+    {
+      title: "Develop a consistent prayer life"
+    }
+  ],
 
-    "Health & Fitness": [
-      { title: "Lose weight" },
-      { title: "Gain healthy weight" },
-      { title: "Build muscle" },
-      { title: "Improve cardiovascular fitness" },
-      { title: "Run a 5K or 10K" },
-      { title: "Improve my eating habits" },
-      { title: "Improve my sleep routine" },
-      { title: "Quit smoking" }
-    ],
+  "Health & Fitness": [
+    { title: "Build muscle" },
+    { title: "Improve overall fitness" }
+  ],
 
-    "Personal Development": [
-  {
-    title: "Read personal development books",
-    bookPlan: true,
-    bookPurpose: "personal"
-  },
-  { title: "Learn a new language" },
-  { title: "Improve my communication skills" },
-  { title: "Develop public speaking skills" },
-  { title: "Build self-discipline" },
-  { title: "Improve time management" },
-  { title: "Develop leadership skills" },
-  { title: "Reduce social media usage" }
-],
-    "Education & Learning": [
-  {
-    title: "Read academic or educational books",
-    bookPlan: true,
-    bookPurpose: "academic"
-  },
-  { title: "Complete a university degree" },
-  { title: "Complete a master's degree" },
-  { title: "Prepare for professional examinations" },
-  { title: "Learn French" },
-  { title: "Learn programming" },
-  { title: "Learn data analysis" },
-  { title: "Complete an online certification" },
-  { title: "Complete my research project or thesis" }
-],
-    "Career & Profession": [
-      { title: "Get a new job" },
-      { title: "Secure a promotion" },
-      { title: "Change careers" },
-      { title: "Obtain a professional licence" },
-      { title: "Build a professional portfolio" },
-      { title: "Apply for international employment" },
-      { title: "Increase my professional income" },
-      { title: "Establish a private practice" }
-    ],
+  "Personal Development": [
+    {
+      title: "Read personal development books",
+      bookPlan: true,
+      bookPurpose: "personal"
+    },
+    {
+      title: "Build self-discipline"
+    }
+  ],
 
-    "Finance & Wealth": [
-      {
-        title: "Save a specific amount of money",
-        questions: [
-          { key: "targetAmount", label: "How much do you want to save? (KSh)", type: "number" },
-          { key: "currentSavings", label: "How much have you already saved? (KSh)", type: "number" },
-          { key: "monthlySaving", label: "How much can you save monthly? (KSh)", type: "number" }
-        ]
-      },
-      {
-        title: "Build an emergency fund",
-        questions: [
-          { key: "targetAmount", label: "Emergency fund target (KSh)", type: "number" },
-          { key: "currentSavings", label: "Current emergency savings (KSh)", type: "number" }
-        ]
-      },
-      {
-        title: "Pay off my debts",
-        questions: [
-          { key: "debtAmount", label: "Total outstanding debt (KSh)", type: "number" },
-          { key: "monthlyPayment", label: "Monthly repayment target (KSh)", type: "number" }
-        ]
-      },
-      { title: "Save for a car" },
-      { title: "Save for land" },
-      { title: "Start investing" },
-      { title: "Build passive income" },
-      { title: "Create a monthly budget" }
-    ],
+  "Education & Learning": [
+    { title: "Complete a degree or professional qualification" },
+    { title: "Prepare for professional examinations" }
+  ],
 
-    "Family": [
-      { title: "Pay school fees", questions: [
-        { key: "student", label: "Student or beneficiary name", type: "text" },
-        { key: "school", label: "School or institution", type: "text" },
-        { key: "totalFees", label: "Total fees required (KSh)", type: "number" },
-        { key: "paidFees", label: "Amount already paid (KSh)", type: "number" },
-        { key: "deadline", label: "Payment deadline", type: "date" },
-        { key: "terms", label: "Number of payment instalments", type: "number" }
-      ] },
-      { title: "Build or improve a family home" },
-      { title: "Support my parents financially" },
-      { title: "Save for my children's education" },
-      { title: "Build a family emergency fund" },
-      { title: "Plan a family holiday" }
-    ],
+  "Career & Profession": [
+    { title: "Get a new job" },
+    { title: "Secure a promotion" }
+  ],
 
-    "Relationships & Social Life": [
-      { title: "Build meaningful friendships" },
-      { title: "Improve my relationship with my partner" },
-      { title: "Become more socially active" },
-      { title: "Reconnect with old friends" },
-      { title: "Build a professional network" },
-      { title: "Improve my communication in relationships" }
-    ],
+  "Finance & Wealth": [
+    { title: "Build personal savings" },
+    { title: "Pay off my debts" }
+  ],
 
-    "Business & Entrepreneurship": [
-      { title: "Start a farming business", questions: [
-        { key: "farmingType", label: "Type of farming", type: "select", options: [
-          "Crop farming", "Maize farming", "Wheat farming",
-          "Vegetable farming", "Fruit farming", "Greenhouse farming",
-          "Poultry farming", "Dairy farming", "Beef cattle",
-          "Goat farming", "Sheep farming", "Pig farming",
-          "Fish farming", "Beekeeping", "Mixed farming", "Other"
-        ]},
-        { key: "acres", label: "How many acres do you need or have?", type: "number" },
-        { key: "landStatus", label: "Land arrangement", type: "select", options: [
-          "I own the land", "I will lease land",
-          "I need to buy land", "I am still deciding"
-        ]},
-        { key: "farmLocation", label: "Where will the farm be located?", type: "text" },
-        { key: "productionTarget", label: "What production target do you have?", type: "text" },
-        { key: "startupCapital", label: "Estimated startup capital (KSh)", type: "number" },
-        { key: "availableCapital", label: "Capital currently available (KSh)", type: "number" }
-      ]},
+  "Family": [
+    { title: "Support my family financially" },
+    { title: "Build or improve a family home" }
+  ],
 
-      { title: "Start poultry farming", questions: [
-        { key: "birdType", label: "Type of poultry", type: "select", options: [
-          "Broilers", "Layers", "Indigenous chickens", "Turkeys", "Ducks", "Other"
-        ]},
-        { key: "birdQuantity", label: "How many birds do you plan to start with?", type: "number" },
-        { key: "landStatus", label: "Housing arrangement", type: "select", options: [
-          "Housing already available", "Need to build housing", "Need to rent space"
-        ]},
-        { key: "startupCapital", label: "Estimated startup capital (KSh)", type: "number" },
-        { key: "availableCapital", label: "Current available capital (KSh)", type: "number" }
-      ]},
+  "Relationships & Social Life": [
+    { title: "Build meaningful friendships" },
+    { title: "Improve my relationships" }
+  ],
 
-      { title: "Start dairy farming" },
-      { title: "Establish a greenhouse" },
-      { title: "Start fish farming" },
-      { title: "Start goat or sheep farming" },
-      { title: "Start a retail shop" },
-      { title: "Start an online business" },
-      { title: "Start a transport business" },
-      { title: "Start a restaurant or food business" },
-      { title: "Start a real estate business" },
-      { title: "Register a company" },
-      { title: "Develop a business plan" },
-      { title: "Expand an existing business" },
-      { title: "Increase business revenue" }
-    ],
+  "Business & Entrepreneurship": [
+    { title: "Start a business" },
+    { title: "Grow an existing business" }
+  ],
 
-    "Lifestyle & Recreation": [
-      { title: "Buy a car" },
-      { title: "Buy land", questions: [
-        { key: "location", label: "Preferred location", type: "text" },
-        { key: "acres", label: "How many acres?", type: "number" },
-        { key: "landBudget", label: "Estimated purchase budget (KSh)", type: "number" },
-        { key: "deposit", label: "Current deposit or savings (KSh)", type: "number" }
-      ]},
-      { title: "Build my own house", questions: [
-        { key: "location", label: "Where do you plan to build?", type: "text" },
-        { key: "landStatus", label: "Do you already own land?", type: "select", options: [
-          "Yes", "No", "I plan to purchase land"
-        ]},
-        { key: "houseType", label: "Type of house", type: "select", options: [
-          "Bedsitter", "One bedroom", "Two bedroom",
-          "Three bedroom", "Four or more bedrooms", "Other"
-        ]},
-        { key: "budget", label: "Estimated construction budget (KSh)", type: "number" }
-      ]},
-      { title: "Travel to a new country" },
-      { title: "Visit all counties in Kenya" },
-      { title: "Learn photography" },
-      { title: "Learn to swim" },
-      { title: "Learn a musical instrument" },
-      { title: "Furnish my home" }
-    ],
+  "Lifestyle & Recreation": [
+    { title: "Buy a car" },
+    { title: "Buy land" }
+  ],
 
-    "Other": [
-      { title: "Start a community project" },
-      { title: "Start a charity initiative" },
-      { title: "Volunteer regularly" },
-      { title: "Mentor young people" },
-      { title: "Organise a community event" },
-      { title: "Create an environmental project" }
-    ]
+  "Other": [
+    { title: "Start a community project" },
+    { title: "Volunteer regularly" }
+  ]
 
-  };
+};
+// =============================================
+// SPECIAL READING PLAN FORM CONTROLS
+// =============================================
 
+function setSpecialReadingMode(isSpecial) {
+
+  const multipleQuestion = $("multipleActivitiesQuestion");
+  const singleTargetFields = $("singleGoalTargetFields");
+  const activityBuilder = $("activityBuilderSection");
+
+  const multipleSelect = $("goalHasMultipleActivities");
+  const singleDuration = $("singleGoalEstimatedMinutes");
+  const activityDuration = $("activityEstimatedMinutes");
+
+  if (multipleQuestion) {
+    multipleQuestion.hidden = isSpecial;
+  }
+
+  if (singleTargetFields) {
+    singleTargetFields.hidden = isSpecial;
+  }
+
+  if (activityBuilder) {
+    activityBuilder.hidden = true;
+  }
+
+  // Hidden required fields must not block submission.
+  if (multipleSelect) {
+    multipleSelect.required = !isSpecial;
+    if (isSpecial) multipleSelect.value = "";
+  }
+
+  if (singleDuration) {
+    singleDuration.required = !isSpecial;
+  }
+
+  if (activityDuration) {
+    activityDuration.required = !isSpecial;
+  }
+
+  $("goalForm").dataset.specialReadingPlan =
+    isSpecial ? "true" : "false";
+}
   // ---------------------------------------------
   // SHOW / HIDE GOAL CONFIGURATION
   // ---------------------------------------------
@@ -4819,6 +6788,7 @@ function renderGoalQuestions(template) {
     goalTitle.value = "";
 
     hideGoalConfiguration();
+    setSpecialReadingMode(false);
   });
 
   // ---------------------------------------------
@@ -4840,10 +6810,11 @@ function renderGoalQuestions(template) {
     }
 
     if (selectedValue === "custom") {
-      hideGoalConfiguration();
-      customTitle.focus();
-      return;
-    }
+  hideGoalConfiguration();
+  setSpecialReadingMode(false);
+  customTitle.focus();
+  return;
+}
 
     const template = goalTemplates[category.value]?.[
       Number(selectedValue)
@@ -4853,8 +6824,14 @@ function renderGoalQuestions(template) {
 
     goalTitle.value = template.title;
 
-    renderGoalQuestions(template);
-    showGoalConfiguration();
+    const isSpecialReadingPlan =
+  template.biblePlan === true ||
+  template.bookPlan === true;
+
+setSpecialReadingMode(isSpecialReadingPlan);
+
+renderGoalQuestions(template);
+showGoalConfiguration();
   });
 
   // ---------------------------------------------
@@ -4924,3 +6901,1355 @@ goalForm.addEventListener("submit", () => {
 }, true);
 
 })();
+
+// =====================================
+// DAILY PLANNER VIEW NAVIGATION
+// =====================================
+// =====================================
+// DAILY PLANNER VIEW NAVIGATION
+// =====================================
+function setDailyView(selectedView) {
+
+  const views = {
+    timeline: $("dailyTimelineView"),
+    activities: $("dailyActivitiesView"),
+    availability: $("dailyAvailabilityView")
+  };
+
+  const buttons = document.querySelectorAll("[data-daily-view]");
+
+  // Update navigation buttons
+  buttons.forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.dailyView === selectedView
+    );
+  });
+
+  // Show only the selected view
+  Object.entries(views).forEach(([key, panel]) => {
+
+    if (!panel) return;
+
+    const show = key === selectedView;
+
+    panel.hidden = !show;
+    panel.style.display = show ? "block" : "none";
+
+    panel.classList.toggle("active", show);
+
+  });
+
+}
+
+
+function initializeDailyNavigation() {
+
+  const buttons = document.querySelectorAll("[data-daily-view]");
+
+  buttons.forEach(button => {
+
+    button.addEventListener("click", () => {
+
+      const selectedView = button.dataset.dailyView;
+
+      setDailyView(selectedView);
+
+      // Keep all daily views synchronized to the same date
+      const planDate = $("dailyPlanDate");
+
+      if (planDate && planDate.value !== selectedDate) {
+        planDate.value = selectedDate;
+      }
+
+      const dailyDate = $("dailyDate");
+
+      if (dailyDate && dailyDate.value !== selectedDate) {
+        dailyDate.value = selectedDate;
+      }
+
+    });
+
+  });
+
+}
+
+function initializeDailyPlanning() {
+
+  const planButton = $("planDayBtn");
+  const dayTypePanel = $("dailyPlanningSetup");
+  const workdayPanel = $("normalWorkdaySetup");
+  const otherDayPanel = $("otherDaySetup");
+  const generateSection = $("generateTimetableSection");
+  const dayTypeSelect = $("dailyDayType");
+  const dayTypeMessage = $("dailyDayTypeMessage");
+  const generateButton = $("generateWorkdayPlanBtn");
+  const activityList = $("otherDayActivitiesList");
+  const addActivityButton = $("addOtherDayActivityBtn");
+
+  if (
+    !planButton ||
+    !dayTypePanel ||
+    !dayTypeSelect ||
+    !workdayPanel ||
+    !generateButton
+  ) {
+    console.error("Daily planning setup elements are missing.");
+    return;
+  }
+
+  if (planButton.dataset.initialized === "true") return;
+  planButton.dataset.initialized = "true";
+
+  dayTypePanel.hidden = true;
+  workdayPanel.hidden = true;
+
+  if (otherDayPanel) otherDayPanel.hidden = true;
+  if (generateSection) generateSection.hidden = true;
+
+  const getMinutes = id => {
+    const value = $(id)?.value;
+
+    if (!value || !value.includes(":")) return null;
+
+    const [hours, minutes] = value.split(":").map(Number);
+
+    if (
+      !Number.isFinite(hours) ||
+      !Number.isFinite(minutes) ||
+      hours < 0 || hours > 23 ||
+      minutes < 0 || minutes > 59
+    ) {
+      return null;
+    }
+
+    return hours * 60 + minutes;
+  };
+
+  const formatTime = minutes => {
+    const normalized = ((minutes % 1440) + 1440) % 1440;
+    const hours = Math.floor(normalized / 60);
+    const mins = normalized % 60;
+
+    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+  };
+
+  const isUnfinished = item =>
+    Number(item.achieved || 0) < Number(item.target || 1);
+
+  const getObjectiveTitle = item => {
+    const goal = (data.goals || []).find(
+      goal => goal.id === item.goalId
+    );
+
+    const activity = item.activityId
+      ? (goal?.activities || []).find(
+          activity => activity.id === item.activityId
+        )
+      : null;
+
+    return activity?.title || item.title || goal?.title || "Untitled objective";
+  };
+
+  const getRemainingMinutes = item => {
+    const goal = (data.goals || []).find(
+      goal => goal.id === item.goalId
+    );
+
+    const activity = item.activityId
+      ? (goal?.activities || []).find(
+          activity => activity.id === item.activityId
+        )
+      : null;
+
+    const duration = Number(
+      item.estimatedMinutes ??
+      activity?.estimatedMinutes ??
+      activity?.durationMinutes ??
+      0
+    );
+
+    if (!Number.isFinite(duration) || duration <= 0) return 0;
+
+    const target = Math.max(1, Number(item.target) || 1);
+
+    const achieved = Math.min(
+      target,
+      Math.max(0, Number(item.achieved) || 0)
+    );
+
+    return Math.ceil(duration * ((target - achieved) / target));
+  };
+
+  // =====================================
+  // OTHER DAY: ACTIVITY BUILDER
+  // =====================================
+
+  let otherActivityCounter = 0;
+
+  function addOtherDayActivity() {
+
+    if (!activityList) return;
+
+    otherActivityCounter++;
+
+    const row = document.createElement("div");
+    row.className = "other-day-activity-row";
+    row.dataset.activityRow = String(otherActivityCounter);
+
+    row.innerHTML = `
+      <div class="other-day-activity-header">
+        <strong>Activity ${otherActivityCounter}</strong>
+
+        <button
+          type="button"
+          class="other-day-remove-btn"
+          data-remove-other-activity
+          aria-label="Remove activity"
+        >
+          Remove
+        </button>
+      </div>
+
+      <div class="other-day-activity-fields">
+
+        <div class="form-group">
+          <label>Activity name</label>
+          <input
+            type="text"
+            data-other-activity-title
+            placeholder="e.g. Exercise, Reading, Shopping"
+            required
+          >
+        </div>
+
+        <div class="other-day-time-fields">
+
+          <div class="form-group">
+            <label>Start time</label>
+            <input type="time" data-other-activity-start required>
+          </div>
+
+          <div class="form-group">
+            <label>End time</label>
+            <input type="time" data-other-activity-end required>
+          </div>
+
+        </div>
+
+        <div class="form-group">
+          <label>Additional details (optional)</label>
+          <textarea
+            data-other-activity-details
+            rows="2"
+            placeholder="Add notes or what you want to accomplish..."
+          ></textarea>
+        </div>
+
+      </div>
+    `;
+
+    activityList.appendChild(row);
+  }
+
+  if (addActivityButton && activityList) {
+
+    addActivityButton.addEventListener("click", () => {
+      addOtherDayActivity();
+    });
+
+    activityList.addEventListener("click", event => {
+
+      const removeButton = event.target.closest(
+        "[data-remove-other-activity]"
+      );
+
+      if (!removeButton) return;
+
+      removeButton.closest("[data-activity-row]")?.remove();
+
+      activityList.querySelectorAll("[data-activity-row]")
+        .forEach((item, index) => {
+
+          const heading = item.querySelector(
+            ".other-day-activity-header strong"
+          );
+
+          if (heading) {
+            heading.textContent = `Activity ${index + 1}`;
+          }
+
+        });
+    });
+  }
+
+  // =====================================
+  // STEP 1: OPEN DAY-TYPE SELECTION
+  // =====================================
+
+  planButton.addEventListener("click", () => {
+
+    setDailyView("none");
+
+    const navigation = $("dailyPlannerNavigation");
+
+    if (navigation) navigation.hidden = true;
+
+    dayTypePanel.hidden = false;
+    workdayPanel.hidden = true;
+
+    if (otherDayPanel) otherDayPanel.hidden = true;
+    if (generateSection) generateSection.hidden = true;
+
+    dayTypeSelect.value = "";
+
+    if (dayTypeMessage) {
+      dayTypeMessage.textContent =
+        "Choose the type of day you want to plan.";
+    }
+
+    dayTypePanel.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+  });
+
+  // =====================================
+  // STEP 2: SELECT DAY TYPE
+  // =====================================
+
+  dayTypeSelect.addEventListener("change", () => {
+
+    const selectedType = dayTypeSelect.value;
+
+    workdayPanel.hidden = true;
+
+    if (otherDayPanel) otherDayPanel.hidden = true;
+    if (generateSection) generateSection.hidden = true;
+
+    if (selectedType === "workday") {
+
+      workdayPanel.hidden = false;
+
+      if (generateSection) generateSection.hidden = false;
+
+      if (dayTypeMessage) {
+        dayTypeMessage.textContent =
+          "Enter your working hours, preparation time, commute and breaks.";
+      }
+
+      workdayPanel.scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+
+    } else if (selectedType === "other") {
+
+      if (!otherDayPanel || !activityList || !addActivityButton) {
+        alert("The Other Day activity builder is missing from the page.");
+        return;
+      }
+
+      otherDayPanel.hidden = false;
+
+      if (generateSection) generateSection.hidden = false;
+
+      if (!activityList.children.length) {
+        addOtherDayActivity();
+      }
+
+      if (dayTypeMessage) {
+        dayTypeMessage.textContent =
+          "Add your fixed activities. ASCEND will schedule your other commitments around them.";
+      }
+
+      otherDayPanel.scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+
+    } else if (dayTypeMessage) {
+
+      dayTypeMessage.textContent =
+        "Choose the type of day you want to plan.";
+
+    }
+  });
+
+  // =====================================
+  // STEP 3: GENERATE TIMETABLE
+  // =====================================
+
+  generateButton.addEventListener("click", async () => {
+
+    if (generateButton.dataset.generating === "true") return;
+
+    const originalButtonContent = generateButton.innerHTML;
+
+    generateButton.dataset.generating = "true";
+    generateButton.disabled = true;
+    generateButton.setAttribute("aria-busy", "true");
+
+    generateButton.innerHTML = `
+      <span class="timetable-spinner"></span>
+      Generating Timetable...
+    `;
+
+    try {
+
+      await new Promise(resolve => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(resolve);
+        });
+      });
+
+      const selectedType = dayTypeSelect.value;
+
+      const selectedDate =
+        $("dailyPlanDate")?.value || getTodayLocalDate();
+
+      const todayDate = getTodayLocalDate();
+
+      if (!selectedDate) {
+        alert("Please select a valid planning date.");
+        return;
+      }
+
+      // =====================================
+      // OTHER DAY PLAN
+      // =====================================
+
+      if (selectedType === "other") {
+
+        if (!activityList) {
+          alert("The activity builder is missing.");
+          return;
+        }
+
+        const bedtime = 21 * 60;
+        const latestWakeTime = 7 * 60;
+        const earliestWakeTime = 5 * 60;
+        const minimumSleepMinutes = 8 * 60;
+
+        const rows = Array.from(
+          activityList.querySelectorAll("[data-activity-row]")
+        );
+
+        const manualActivities = [];
+
+        for (let index = 0; index < rows.length; index++) {
+
+          const row = rows[index];
+
+          const title = row.querySelector(
+            "[data-other-activity-title]"
+          )?.value.trim();
+
+          const startValue = row.querySelector(
+            "[data-other-activity-start]"
+          )?.value;
+
+          const endValue = row.querySelector(
+            "[data-other-activity-end]"
+          )?.value;
+
+          const details = row.querySelector(
+            "[data-other-activity-details]"
+          )?.value.trim() || "";
+
+          if (!title || !startValue || !endValue) {
+            alert(
+              `Please complete the name, start time and end time for Activity ${index + 1}.`
+            );
+            return;
+          }
+
+          const [startHours, startMins] = startValue.split(":").map(Number);
+          const [endHours, endMins] = endValue.split(":").map(Number);
+
+          const startMinutes = startHours * 60 + startMins;
+          const endMinutes = endHours * 60 + endMins;
+
+          if (
+            !Number.isFinite(startMinutes) ||
+            !Number.isFinite(endMinutes) ||
+            startMinutes >= endMinutes
+          ) {
+            alert(
+              `Activity ${index + 1}: End time must be later than start time.`
+            );
+            return;
+          }
+
+          if (
+            startMinutes < earliestWakeTime ||
+            endMinutes > bedtime
+          ) {
+            alert(
+              `Activity ${index + 1} must fall between 5:00 AM and 9:00 PM so ASCEND can protect your sleep schedule.`
+            );
+            return;
+          }
+
+          manualActivities.push({
+            id: crypto.randomUUID(),
+            title,
+            detail: details,
+            startTime: startValue,
+            endTime: endValue,
+            startMinutes,
+            endMinutes,
+            type: "other-activity",
+            flexible: false,
+            source: "manual"
+          });
+        }
+
+        // -------------------------------------
+        // GET ELIGIBLE DAILY OBJECTIVES
+        // -------------------------------------
+
+        const existingDailyObjectives = (data.daily || [])
+          .filter(item =>
+            item.date <= selectedDate &&
+            (item.date === selectedDate || item.date < todayDate) &&
+            isUnfinished(item)
+          );
+
+        const timedDailyActivities = [];
+        const unscheduledActivities = [];
+
+        existingDailyObjectives.forEach(item => {
+
+          const hasStartTime =
+            typeof item.startTime === "string" &&
+            item.startTime.trim() !== "";
+
+          const hasEndTime =
+            typeof item.endTime === "string" &&
+            item.endTime.trim() !== "";
+
+          let startMinutes = null;
+          let endMinutes = null;
+
+          if (hasStartTime && hasEndTime) {
+
+            const [startHours, startMins] =
+              item.startTime.split(":").map(Number);
+
+            const [endHours, endMins] =
+              item.endTime.split(":").map(Number);
+
+            startMinutes = startHours * 60 + startMins;
+            endMinutes = endHours * 60 + endMins;
+          }
+
+          const validTime =
+            Number.isFinite(startMinutes) &&
+            Number.isFinite(endMinutes) &&
+            startMinutes < endMinutes;
+
+          if (validTime) {
+
+            if (
+              startMinutes < earliestWakeTime ||
+              endMinutes > bedtime
+            ) {
+              unscheduledActivities.push({
+                id: `unscheduled-${item.id}`,
+                title: getObjectiveTitle(item),
+                type: "daily-objective",
+                goalId: item.goalId || null,
+                activityId: item.activityId || null,
+                dailyObjectiveId: item.id,
+                target: item.target,
+                unit: item.unit || "",
+                achieved: item.achieved || 0,
+                estimatedMinutes: getRemainingMinutes(item),
+                originalDate: item.date,
+                reason:
+                  "Its fixed time falls outside the permitted waking hours of 5:00 AM to 9:00 PM."
+              });
+
+              return;
+            }
+
+            timedDailyActivities.push({
+              id: `daily-${item.id}`,
+              dailyObjectiveId: item.id,
+              goalId: item.goalId || null,
+              activityId: item.activityId || null,
+              monthlyId: item.monthlyId || null,
+              title: getObjectiveTitle(item),
+              target: item.target,
+              achieved: item.achieved || 0,
+              unit: item.unit || "",
+              startTime: item.startTime,
+              endTime: item.endTime,
+              startMinutes,
+              endMinutes,
+              type: "daily-objective",
+              source: "ascend",
+              originalRecord: item
+            });
+
+          } else {
+
+            unscheduledActivities.push({
+              id: `unscheduled-${item.id}`,
+              title: getObjectiveTitle(item),
+              type: "daily-objective",
+              goalId: item.goalId || null,
+              activityId: item.activityId || null,
+              dailyObjectiveId: item.id,
+              target: item.target,
+              unit: item.unit || "",
+              achieved: item.achieved || 0,
+              estimatedMinutes: getRemainingMinutes(item),
+              originalDate: item.date,
+              reason: item.date < selectedDate
+                ? "Carried forward from an earlier date. No time has been allocated yet."
+                : "No valid start and end time has been allocated."
+            });
+          }
+        });
+
+        // -------------------------------------
+        // COMBINE ALL FIXED COMMITMENTS
+        // -------------------------------------
+
+        const fixedActivities = [
+          ...manualActivities,
+          ...timedDailyActivities
+        ];
+
+        fixedActivities.sort(
+          (a, b) => a.startMinutes - b.startMinutes
+        );
+
+        for (let index = 1; index < fixedActivities.length; index++) {
+
+          const previous = fixedActivities[index - 1];
+          const current = fixedActivities[index];
+
+          if (current.startMinutes < previous.endMinutes) {
+            alert(
+              `"${previous.title}" overlaps with "${current.title}". Please adjust the times before generating your timetable.`
+            );
+            return;
+          }
+        }
+
+        if (
+          !fixedActivities.length &&
+          !unscheduledActivities.length
+        ) {
+          alert(
+            "Add at least one activity or create a Daily Objective for this date."
+          );
+          return;
+        }
+
+        // -------------------------------------
+        // CALCULATE REQUIRED FLEXIBLE TIME
+        // -------------------------------------
+
+        const requiredGoalMinutes = unscheduledActivities.reduce(
+          (total, item) =>
+            total + Math.max(0, Number(item.estimatedMinutes) || 0),
+          0
+        );
+
+        // If a fixed activity starts before 7 AM,
+        // wake up early enough to accommodate it.
+
+        const earliestFixedStart = fixedActivities.length
+          ? Math.min(
+              ...fixedActivities.map(item => item.startMinutes)
+            )
+          : latestWakeTime;
+
+        const normalWakeTime = Math.min(
+          latestWakeTime,
+          earliestFixedStart
+        );
+
+        // Calculate how much time is already occupied
+        // by fixed commitments after the normal wake time.
+
+        const occupiedMinutesAtNormalWake = fixedActivities.reduce(
+          (total, item) => {
+
+            const overlapStart = Math.max(
+              normalWakeTime,
+              item.startMinutes
+            );
+
+            const overlapEnd = Math.min(
+              bedtime,
+              item.endMinutes
+            );
+
+            return total + Math.max(
+              0,
+              overlapEnd - overlapStart
+            );
+          },
+          0
+        );
+
+        const availableAtNormalWake = Math.max(
+          0,
+          bedtime -
+          normalWakeTime -
+          occupiedMinutesAtNormalWake
+        );
+
+        // Wake earlier when more time is required.
+
+        const additionalMorningTime = Math.max(
+          0,
+          requiredGoalMinutes - availableAtNormalWake
+        );
+
+        let wakeTime = Math.max(
+          earliestWakeTime,
+          normalWakeTime - additionalMorningTime
+        );
+
+        // Protect the minimum eight hours of sleep.
+
+        const earliestWakeAllowedBySleep =
+          bedtime - (1440 - minimumSleepMinutes);
+
+        wakeTime = Math.max(
+          wakeTime,
+          earliestWakeAllowedBySleep,
+          earliestWakeTime
+        );
+
+        if (wakeTime > earliestFixedStart) {
+          alert(
+            "ASCEND could not create enough time before your first fixed activity. Please check your activity times."
+          );
+          return;
+        }
+
+        const sleepHours =
+          (wakeTime + 1440 - bedtime) / 60;
+
+        // -------------------------------------
+        // BUILD OTHER DAY TIMETABLE
+        // -------------------------------------
+
+        const schedule = [];
+
+        const addEvent = (
+          title,
+          start,
+          end,
+          type,
+          flexible = false
+        ) => {
+
+          if (end <= start) return;
+
+          schedule.push({
+            id: crypto.randomUUID(),
+            title,
+            startTime: formatTime(start),
+            endTime: formatTime(end),
+            startMinutes: start,
+            endMinutes: end,
+            type,
+            flexible
+          });
+        };
+
+        addEvent(
+          "Sleep",
+          bedtime,
+          wakeTime + 1440,
+          "sleep"
+        );
+
+        // This is the flexible waking-time window.
+        // Fixed activities will occupy their own slots.
+        // The scheduler will use the remaining gaps.
+
+        addEvent(
+          "Personal time and goals",
+          wakeTime,
+          bedtime,
+          "personal",
+          true
+        );
+
+        fixedActivities.forEach(item => {
+          schedule.push({ ...item });
+        });
+
+        window.ascendWorkdayPlan = {
+          date: selectedDate,
+          dayType: "other",
+
+          planningSettings: {
+            bedtimeMinutes: bedtime,
+            latestWakeTimeMinutes: latestWakeTime,
+            earliestWakeTimeMinutes: earliestWakeTime,
+            minimumSleepMinutes,
+            preparationStartMinutes: earliestFixedStart,
+            commuteHomeEndMinutes: earliestFixedStart,
+            integrateGoalsInBreaks: false
+          },
+
+          sleepHours,
+          wakeTime: formatTime(wakeTime),
+          bedtime: formatTime(bedtime),
+
+          integrateGoalsInBreaks: false,
+
+          schedule: schedule.sort(
+            (a, b) => a.startMinutes - b.startMinutes
+          ),
+
+          unscheduledActivities,
+
+          // Keep track of objectives that already have
+          // fixed time slots so they are not scheduled twice.
+          fixedObjectiveIds: timedDailyActivities.map(
+            item => item.dailyObjectiveId
+          )
+        };
+
+        // Preserve the original timetable before
+        // inserting flexible Daily Objectives.
+
+        window.ascendWorkdayPlan.baseSchedule =
+          window.ascendWorkdayPlan.schedule.map(
+            item => ({ ...item })
+          );
+
+        // Allocate objectives into available time.
+
+        scheduleDailyGoalActivities(
+          window.ascendWorkdayPlan
+        );
+
+        // -------------------------------------
+        // ENSURE EVERY UNFINISHED OBJECTIVE
+        // IS REPRESENTED IN THE PLAN
+        // -------------------------------------
+
+        const plan = window.ascendWorkdayPlan;
+
+        const representedIds = new Set([
+          ...plan.schedule
+            .map(item => item.dailyObjectiveId)
+            .filter(Boolean),
+
+          ...plan.unscheduledActivities
+            .map(item => item.dailyObjectiveId)
+            .filter(Boolean)
+        ]);
+
+        existingDailyObjectives.forEach(item => {
+
+          if (representedIds.has(item.id)) return;
+
+          plan.unscheduledActivities.push({
+            id: `unscheduled-${item.id}`,
+            title: getObjectiveTitle(item),
+            type: "daily-objective",
+            goalId: item.goalId || null,
+            activityId: item.activityId || null,
+            dailyObjectiveId: item.id,
+            target: item.target,
+            unit: item.unit || "",
+            achieved: item.achieved || 0,
+            estimatedMinutes: getRemainingMinutes(item),
+            originalDate: item.date,
+            reason: item.date < selectedDate
+              ? "Carried forward from an earlier date because no suitable time was available."
+              : "This objective could not be allocated to the timetable."
+          });
+
+        });
+
+      }
+
+      // =====================================
+      // NORMAL WORKING DAY PLAN
+      // =====================================
+
+      else if (selectedType === "workday") {
+
+        const preparation = Number(
+          $("morningPreparationMinutes")?.value
+        );
+
+        const travelTo = Number(
+          $("travelToWorkMinutes")?.value
+        );
+
+        const travelFrom = Number(
+          $("travelFromWorkMinutes")?.value
+        );
+
+        const workStart = getMinutes("workStartTime");
+        const workEnd = getMinutes("workEndTime");
+
+        const morningBreakStart = getMinutes("morningBreakStart");
+        const morningBreakEnd = getMinutes("morningBreakEnd");
+
+        const lunchStart = getMinutes("lunchBreakStart");
+        const lunchEnd = getMinutes("lunchBreakEnd");
+
+        const integrateBreaks =
+          $("integrateGoalsInBreaks")?.value === "yes";
+
+        if (
+          !Number.isFinite(preparation) ||
+          !Number.isFinite(travelTo) ||
+          !Number.isFinite(travelFrom) ||
+          preparation < 0 ||
+          travelTo < 0 ||
+          travelFrom < 0
+        ) {
+          alert("Please enter valid preparation and travel durations.");
+          return;
+        }
+
+        if (
+          workStart === null ||
+          workEnd === null ||
+          morningBreakStart === null ||
+          morningBreakEnd === null ||
+          lunchStart === null ||
+          lunchEnd === null
+        ) {
+          alert("Please complete all work and break times.");
+          return;
+        }
+
+        if (workStart >= workEnd) {
+          alert("Work ending time must be later than starting time.");
+          return;
+        }
+
+        if (
+          morningBreakStart >= morningBreakEnd ||
+          morningBreakStart < workStart ||
+          morningBreakEnd > workEnd
+        ) {
+          alert("Your morning break must fall within working hours.");
+          return;
+        }
+
+        if (
+          lunchStart >= lunchEnd ||
+          lunchStart < workStart ||
+          lunchEnd > workEnd
+        ) {
+          alert("Your lunch break must fall within working hours.");
+          return;
+        }
+
+        if (
+          morningBreakStart < lunchEnd &&
+          lunchStart < morningBreakEnd
+        ) {
+          alert("Your morning and lunch breaks cannot overlap.");
+          return;
+        }
+
+        // -------------------------------------
+        // FIXED WORKDAY SETTINGS
+        // -------------------------------------
+
+        const bedtime = 21 * 60;
+        const latestWakeTime = 7 * 60;
+        const earliestWakeTime = 5 * 60;
+        const minimumSleepMinutes = 8 * 60;
+
+        const travelToStart = workStart - travelTo;
+        const preparationStart = travelToStart - preparation;
+        const commuteHomeEnd = workEnd + travelFrom;
+
+        if (preparationStart < earliestWakeTime) {
+          alert(
+            "Your work start time, travel and preparation require you to begin before 5:00 AM. Please adjust these commitments."
+          );
+          return;
+        }
+
+        if (commuteHomeEnd > bedtime) {
+          alert(
+            "Your return journey ends after the 9:00 PM bedtime. Please adjust your working hours or travel time to protect at least 8 hours of sleep."
+          );
+          return;
+        }
+
+        // -------------------------------------
+        // OBJECTIVES ELIGIBLE FOR THIS DATE
+        // -------------------------------------
+
+        const todayObjectives = (data.daily || []).filter(item =>
+          item.date <= selectedDate &&
+          (item.date === selectedDate || item.date < todayDate) &&
+          isUnfinished(item)
+        );
+
+        const requiredGoalMinutes = todayObjectives.reduce(
+          (total, item) => total + getRemainingMinutes(item),
+          0
+        );
+
+        // -------------------------------------
+        // DETERMINE WAKE-UP TIME
+        // -------------------------------------
+
+        const normalWakeTime = Math.min(
+          latestWakeTime,
+          preparationStart
+        );
+
+        const morningAvailable = Math.max(
+          0,
+          preparationStart - normalWakeTime
+        );
+
+        const eveningAvailable = Math.max(
+          0,
+          bedtime - commuteHomeEnd
+        );
+
+        const flexibleBreakMinutes = integrateBreaks
+          ? (morningBreakEnd - morningBreakStart) +
+            (lunchEnd - lunchStart)
+          : 0;
+
+        const availableAtNormalWake =
+          morningAvailable +
+          eveningAvailable +
+          flexibleBreakMinutes;
+
+        const additionalMorningTime = Math.max(
+          0,
+          requiredGoalMinutes - availableAtNormalWake
+        );
+
+        let wakeTime = Math.max(
+          earliestWakeTime,
+          normalWakeTime - additionalMorningTime
+        );
+
+        const earliestWakeAllowedBySleep =
+          bedtime - (1440 - minimumSleepMinutes);
+
+        wakeTime = Math.max(
+          wakeTime,
+          earliestWakeAllowedBySleep,
+          earliestWakeTime
+        );
+
+        if (wakeTime > preparationStart) {
+          console.error("ASCEND wake-up calculation:", {
+            preparation,
+            travelTo,
+            workStart,
+            preparationStart,
+            normalWakeTime,
+            requiredGoalMinutes,
+            availableAtNormalWake,
+            additionalMorningTime,
+            wakeTime
+          });
+
+          alert(
+            "ASCEND could not calculate a valid wake-up time. Please check your preparation and travel settings."
+          );
+          return;
+        }
+
+        const sleepHours =
+          (wakeTime + 1440 - bedtime) / 60;
+
+        // -------------------------------------
+        // BUILD FIXED TIMETABLE
+        // -------------------------------------
+
+        const schedule = [];
+
+        const addEvent = (
+          title,
+          start,
+          end,
+          type,
+          flexible = false
+        ) => {
+
+          if (end <= start) return;
+
+          schedule.push({
+            id: crypto.randomUUID(),
+            title,
+            startTime: formatTime(start),
+            endTime: formatTime(end),
+            startMinutes: start,
+            endMinutes: end,
+            type,
+            flexible
+          });
+        };
+
+        addEvent(
+          "Sleep",
+          bedtime,
+          wakeTime + 1440,
+          "sleep"
+        );
+
+        addEvent(
+          "Morning personal time and goals",
+          wakeTime,
+          preparationStart,
+          "personal",
+          true
+        );
+
+        addEvent(
+          "Morning preparation",
+          preparationStart,
+          travelToStart,
+          "routine"
+        );
+
+        addEvent(
+          "Travel to work",
+          travelToStart,
+          workStart,
+          "travel"
+        );
+
+        addEvent(
+          "Work",
+          workStart,
+          morningBreakStart,
+          "work"
+        );
+
+        addEvent(
+          "Morning break",
+          morningBreakStart,
+          morningBreakEnd,
+          "break",
+          integrateBreaks
+        );
+
+        addEvent(
+          "Work",
+          morningBreakEnd,
+          lunchStart,
+          "work"
+        );
+
+        addEvent(
+          "Lunch break",
+          lunchStart,
+          lunchEnd,
+          "break",
+          integrateBreaks
+        );
+
+        addEvent(
+          "Work",
+          lunchEnd,
+          workEnd,
+          "work"
+        );
+
+        addEvent(
+          "Travel back home",
+          workEnd,
+          commuteHomeEnd,
+          "travel"
+        );
+
+        addEvent(
+          "Personal time and goals",
+          commuteHomeEnd,
+          bedtime,
+          "personal",
+          true
+        );
+
+        window.ascendWorkdayPlan = {
+          date: selectedDate,
+          dayType: "workday",
+
+          planningSettings: {
+            bedtimeMinutes: bedtime,
+            latestWakeTimeMinutes: latestWakeTime,
+            earliestWakeTimeMinutes: earliestWakeTime,
+            minimumSleepMinutes,
+            preparationStartMinutes: preparationStart,
+            commuteHomeEndMinutes: commuteHomeEnd,
+            integrateGoalsInBreaks: integrateBreaks
+          },
+
+          sleepHours,
+          wakeTime: formatTime(wakeTime),
+          bedtime: formatTime(bedtime),
+
+          preparationMinutes: preparation,
+          travelToWorkMinutes: travelTo,
+          travelFromWorkMinutes: travelFrom,
+
+          workStart: formatTime(workStart),
+          workEnd: formatTime(workEnd),
+
+          integrateGoalsInBreaks: integrateBreaks,
+
+          schedule: schedule.sort(
+            (a, b) => a.startMinutes - b.startMinutes
+          ),
+
+          unscheduledActivities: []
+        };
+
+        window.ascendWorkdayPlan.baseSchedule =
+          window.ascendWorkdayPlan.schedule.map(
+            item => ({ ...item })
+          );
+
+        scheduleDailyGoalActivities(
+          window.ascendWorkdayPlan
+        );
+
+        const plan = window.ascendWorkdayPlan;
+
+        const representedIds = new Set([
+          ...plan.schedule
+            .map(item => item.dailyObjectiveId)
+            .filter(Boolean),
+
+          ...plan.unscheduledActivities
+            .map(item => item.dailyObjectiveId)
+            .filter(Boolean)
+        ]);
+
+        todayObjectives.forEach(item => {
+
+          if (representedIds.has(item.id)) return;
+
+          plan.unscheduledActivities.push({
+            id: `unscheduled-${item.id}`,
+            title: getObjectiveTitle(item),
+            type: "daily-objective",
+            goalId: item.goalId || null,
+            activityId: item.activityId || null,
+            dailyObjectiveId: item.id,
+            target: item.target,
+            unit: item.unit || "",
+            achieved: item.achieved || 0,
+            estimatedMinutes: getRemainingMinutes(item),
+            originalDate: item.date,
+            reason: item.date < selectedDate
+              ? "Carried forward from an earlier date because no suitable time was available."
+              : "This objective could not be allocated to the timetable."
+          });
+
+        });
+
+      } else {
+
+        alert("Please select a day type first.");
+        return;
+      }
+
+      // =====================================
+      // SAVE TIMETABLE
+      // =====================================
+
+      data.dailyPlans = data.dailyPlans || {};
+
+      data.dailyPlans[selectedDate] =
+        window.ascendWorkdayPlan;
+
+      await save();
+
+      // =====================================
+      // DISPLAY GENERATED PLAN
+      // =====================================
+
+      if (typeof updateDailySelectedDate === "function") {
+        updateDailySelectedDate(selectedDate);
+      }
+
+      const navigation = $("dailyPlannerNavigation");
+
+      if (navigation) navigation.hidden = false;
+
+      dayTypePanel.hidden = true;
+      workdayPanel.hidden = true;
+
+      if (otherDayPanel) otherDayPanel.hidden = true;
+      if (generateSection) generateSection.hidden = true;
+
+      if (typeof renderDailyTimeline !== "function") {
+        console.error("renderDailyTimeline() is missing.");
+        alert("The timetable display function is missing.");
+        return;
+      }
+
+      renderDailyTimeline();
+
+      setDailyView("timeline");
+
+      $("dailyTimelineView")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+
+      console.log(
+        "ASCEND daily plan:",
+        window.ascendWorkdayPlan
+      );
+
+    } catch (error) {
+
+      console.error("Timetable generation failed:", error);
+
+      alert("Unable to generate your timetable. Please try again.");
+
+    } finally {
+
+      generateButton.innerHTML = originalButtonContent;
+      generateButton.disabled = false;
+      generateButton.removeAttribute("aria-busy");
+
+      delete generateButton.dataset.generating;
+    }
+
+  });
+
+}
+
+
+
+
+// =====================================
+// GET TODAY'S LOCAL DATE
+// =====================================
+
+function getTodayLocalDate() {
+
+  const today = new Date();
+
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
