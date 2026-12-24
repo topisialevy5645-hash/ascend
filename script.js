@@ -3113,8 +3113,8 @@ function scheduleDailyGoalActivities(plan) {
   if (!plan || !Array.isArray(plan.schedule)) return;
 
   const selectedDate = plan.date;
+  const todayDate = getTodayLocalDate();
 
-  // Preserve any objectives already placed in the queue.
   const unscheduledActivities = Array.isArray(plan.unscheduledActivities)
     ? [...plan.unscheduledActivities]
     : [];
@@ -3125,12 +3125,263 @@ function scheduleDailyGoalActivities(plan) {
     const normalized = ((minutes % 1440) + 1440) % 1440;
     const hours = Math.floor(normalized / 60);
     const mins = normalized % 60;
-
     return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
   };
 
+  const getTask = id =>
+    (data.daily || []).find(item => item.id === id);
+
+  const isCompleted = task =>
+    task?.completed === true ||
+    task?.status === "completed";
+
+  const isSessionCompleted = (task, sessionId) => {
+    if (!task || !sessionId) return false;
+
+    return (task.completedSessions || []).some(session =>
+      session.sessionId === sessionId &&
+      session.completed === true
+    );
+  };
+
   // =====================================
-  // IDENTIFY FIXED AND ALREADY QUEUED TASKS
+  // REMAINING OBJECTIVE MINUTES
+  // =====================================
+
+  const getRemainingMinutes = task => {
+
+    const goal = (data.goals || []).find(
+      item => item.id === task.goalId
+    );
+
+    const activity = task.activityId
+      ? (goal?.activities || []).find(
+          item => item.id === task.activityId
+        )
+      : null;
+
+    const duration = Number(
+      task.estimatedMinutes ??
+      activity?.estimatedMinutes ??
+      activity?.durationMinutes ??
+      0
+    );
+
+    if (!Number.isFinite(duration) || duration <= 0) {
+      return 0;
+    }
+
+    const target = Math.max(1, Number(task.target) || 1);
+
+    const achieved = Math.min(
+      target,
+      Math.max(0, Number(task.achieved) || 0)
+    );
+
+    const objectiveRemaining = Math.ceil(
+      duration * ((target - achieved) / target)
+    );
+
+    const completedSessionMinutes = (
+      task.completedSessions || []
+    ).reduce((total, session) => {
+
+      if (session?.completed !== true) return total;
+
+      return total + Math.max(
+        0,
+        Number(session.minutes) || 0
+      );
+
+    }, 0);
+
+    return Math.max(
+      0,
+      objectiveRemaining - completedSessionMinutes
+    );
+  };
+
+  // =====================================
+  // TASK TITLE
+  // =====================================
+
+  const getTaskTitle = task => {
+
+    const goal = (data.goals || []).find(
+      item => item.id === task.goalId
+    );
+
+    const activity = task.activityId
+      ? (goal?.activities || []).find(
+          item => item.id === task.activityId
+        )
+      : null;
+
+    return activity?.title ||
+      task.title ||
+      goal?.title ||
+      "Untitled activity";
+  };
+
+  // =====================================
+  // PRAYER IDENTIFICATION
+  // =====================================
+
+  const isPrayerTask = task => {
+
+    const goal = (data.goals || []).find(
+      item => item.id === task.goalId
+    );
+
+    const activity = task.activityId
+      ? (goal?.activities || []).find(
+          item => item.id === task.activityId
+        )
+      : null;
+
+    return /consistent prayer life/i.test([
+      goal?.title || "",
+      activity?.title || "",
+      task.title || ""
+    ].join(" "));
+  };
+
+  // =====================================
+  // TIME SETTINGS
+  // =====================================
+
+  const wakeParts = (plan.wakeTime || "07:00")
+    .split(":")
+    .map(Number);
+
+  const bedtimeParts = (plan.bedtime || "21:00")
+    .split(":")
+    .map(Number);
+
+  let wakeMinutes =
+    wakeParts[0] * 60 + wakeParts[1];
+
+  const bedtimeMinutes =
+    bedtimeParts[0] * 60 + bedtimeParts[1];
+
+  if (
+    !Number.isFinite(wakeMinutes) ||
+    !Number.isFinite(bedtimeMinutes)
+  ) {
+    return;
+  }
+
+  const now = new Date();
+
+  const currentMinutes =
+    now.getHours() * 60 + now.getMinutes();
+
+  const dayHasStarted =
+    selectedDate < todayDate ||
+    (
+      selectedDate === todayDate &&
+      currentMinutes >= wakeMinutes
+    );
+
+  // =====================================
+  // MORNING PREPARATION SETTINGS
+  // =====================================
+
+  const baseScheduleForPreparation =
+    Array.isArray(plan.baseSchedule)
+      ? plan.baseSchedule
+      : plan.schedule;
+
+  // Check whether morning preparation already exists
+  // as a scheduled fixed event.
+
+  const existingPreparationEvent = baseScheduleForPreparation.find(item => {
+
+    const title = String(item.title || "").toLowerCase();
+    const type = String(item.type || "").toLowerCase();
+
+    return (
+      type === "preparation" ||
+      type === "morning-preparation" ||
+      title.includes("morning preparation")
+    );
+  });
+
+  // Read the configured preparation duration.
+  // If an actual preparation event already exists,
+  // use its scheduled duration instead of creating a duplicate.
+
+  let morningPreparationMinutes = Math.max(
+    0,
+    Number(
+      plan.morningPreparationMinutes ??
+      plan.preparationMinutes ??
+      plan.planningSettings?.morningPreparationMinutes ??
+      plan.planningSettings?.preparationMinutes ??
+      0
+    )
+  );
+
+  if (existingPreparationEvent) {
+
+    const existingDuration =
+      Number(existingPreparationEvent.endMinutes) -
+      Number(existingPreparationEvent.startMinutes);
+
+    if (Number.isFinite(existingDuration) && existingDuration > 0) {
+      morningPreparationMinutes = existingDuration;
+    }
+
+  }
+
+  // =====================================
+  // CAPTURE COMPLETED OBJECTIVE EVENTS
+  // =====================================
+
+  const completedObjectiveEvents = [];
+  const completedEventKeys = new Set();
+
+  const possibleCompletedEvents = [
+    ...(plan.completedObjectiveEvents || []),
+    ...plan.schedule
+  ];
+
+  possibleCompletedEvents.forEach(event => {
+
+    if (!event?.dailyObjectiveId) return;
+
+    const task = getTask(event.dailyObjectiveId);
+
+    if (!task || task.date > selectedDate) return;
+
+    const objectiveCompleted = isCompleted(task);
+
+    const sessionCompleted = isSessionCompleted(
+      task,
+      event.sessionId
+    );
+
+    if (!objectiveCompleted && !sessionCompleted) return;
+
+    const uniqueKey = event.sessionId
+      ? `session:${event.dailyObjectiveId}:${event.sessionId}`
+      : `event:${event.dailyObjectiveId}:${event.startMinutes}:${event.endMinutes}`;
+
+    if (completedEventKeys.has(uniqueKey)) return;
+
+    completedEventKeys.add(uniqueKey);
+
+    completedObjectiveEvents.push({
+      ...event,
+      taskCompleted: objectiveCompleted,
+      sessionCompleted: true,
+      completed: true
+    });
+
+  });
+
+  // =====================================
+  // FIXED OBJECTIVE IDENTIFICATION
   // =====================================
 
   const fixedObjectiveIds = new Set(
@@ -3139,20 +3390,47 @@ function scheduleDailyGoalActivities(plan) {
       : []
   );
 
-  // Also identify fixed objectives directly from the timetable.
-  plan.schedule.forEach(item => {
+  const baseFixedObjectiveIds = new Set();
+
+  (plan.baseSchedule || []).forEach(item => {
 
     if (
       item.type === "daily-objective" &&
       item.dailyObjectiveId
     ) {
-      fixedObjectiveIds.add(item.dailyObjectiveId);
+      baseFixedObjectiveIds.add(item.dailyObjectiveId);
     }
 
   });
 
-  // Objectives already in the queue must not be
-  // scheduled again during this planning operation.
+  Array.from(fixedObjectiveIds).forEach(id => {
+
+    if (!baseFixedObjectiveIds.has(id)) {
+      fixedObjectiveIds.delete(id);
+    }
+
+  });
+
+  baseFixedObjectiveIds.forEach(id => {
+    fixedObjectiveIds.add(id);
+  });
+
+  // =====================================
+  // IDENTIFY EXISTING QUEUED OBJECTIVES
+  // =====================================
+
+  const validQueue = unscheduledActivities.filter(item => {
+
+    if (!item.dailyObjectiveId) return true;
+
+    const task = getTask(item.dailyObjectiveId);
+
+    return !task || !isCompleted(task);
+
+  });
+
+  unscheduledActivities.length = 0;
+  unscheduledActivities.push(...validQueue);
 
   const alreadyQueuedObjectiveIds = new Set(
     unscheduledActivities
@@ -3161,53 +3439,135 @@ function scheduleDailyGoalActivities(plan) {
   );
 
   // =====================================
-  // IDENTIFY PENDING OBJECTIVES
+  // PRAYER: 70% MORNING / 30% EVENING
   // =====================================
 
-  const now = new Date();
+  const prayerObjectives = (data.daily || []).filter(task => {
 
-  const todayDate = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0")
-  ].join("-");
+    if (
+      !task?.id ||
+      task.date !== selectedDate ||
+      isCompleted(task) ||
+      fixedObjectiveIds.has(task.id) ||
+      alreadyQueuedObjectiveIds.has(task.id) ||
+      !isPrayerTask(task)
+    ) {
+      return false;
+    }
+
+    return getRemainingMinutes(task) > 0;
+  });
+
+  prayerObjectives.forEach(task => {
+
+    const duration = getRemainingMinutes(task);
+
+    if (duration < 2) return;
+
+    const morningMinutes = Math.ceil(duration * 0.70);
+    const eveningMinutes = duration - morningMinutes;
+
+    const sessions = [
+      {
+        id: `prayer-morning-${task.id}`,
+        title: "Morning prayer",
+        minutes: morningMinutes,
+        start: wakeMinutes
+      },
+      {
+        id: `prayer-evening-${task.id}`,
+        title: "Evening prayer",
+        minutes: eveningMinutes,
+        start: bedtimeMinutes - eveningMinutes
+      }
+    ].filter(session => session.minutes > 0);
+
+    task.completedSessions = Array.isArray(task.completedSessions)
+      ? task.completedSessions
+      : [];
+
+    fixedObjectiveIds.add(task.id);
+
+    sessions.forEach((session, index) => {
+
+      const completedRecord = task.completedSessions.find(
+        item =>
+          item.sessionId === session.id &&
+          item.completed === true
+      );
+
+      if (completedRecord) return;
+
+      scheduledEvents.push({
+
+        id: `scheduled-${session.id}`,
+
+        sessionId: session.id,
+        sessionNumber: index + 1,
+        sessionMinutes: session.minutes,
+        sessionCompleted: false,
+
+        title: session.title,
+        type: "goal-activity",
+
+        startMinutes: session.start,
+        endMinutes: session.start + session.minutes,
+
+        startTime: formatTime(session.start),
+        endTime: formatTime(session.start + session.minutes),
+
+        flexible: false,
+
+        goalId: task.goalId || null,
+        activityId: task.activityId || null,
+        dailyObjectiveId: task.id,
+
+        originalDate: task.date,
+        carriedFromDate: task.date,
+        carryForwardDays: 0,
+
+        isOverdue: false,
+        isCarryForward: false,
+
+        target: task.target,
+        unit: task.unit || "",
+        achieved: task.achieved || 0,
+
+        estimatedMinutes: session.minutes,
+        totalRemainingMinutes: duration,
+
+        detail: `${session.title} · ${session.minutes} minutes`
+
+      });
+
+    });
+
+  });
+
+  // =====================================
+  // IDENTIFY PENDING OBJECTIVES
+  // =====================================
 
   const seenObjectiveIds = new Set();
 
   const dailyObjectives = (data.daily || []).filter(task => {
 
-    if (!task || !task.id || !task.date) return false;
+    if (!task?.id || !task.date) return false;
 
     if (task.date > selectedDate) return false;
 
+    if (isCompleted(task)) return false;
+
     if (
-      task.completed === true ||
-      task.status === "completed"
-    ) return false;
-
-    // Fixed-time objectives already have their own
-    // timetable entries. Never schedule them twice.
-
-    if (fixedObjectiveIds.has(task.id)) return false;
-
-    // Preserve objectives already placed in the queue.
-
-    if (alreadyQueuedObjectiveIds.has(task.id)) return false;
-
-    if (task.date === selectedDate) {
-
-      if (seenObjectiveIds.has(task.id)) return false;
-
-      seenObjectiveIds.add(task.id);
-
-      return true;
+      fixedObjectiveIds.has(task.id) ||
+      alreadyQueuedObjectiveIds.has(task.id)
+    ) {
+      return false;
     }
 
-    const isPastScheduledDay =
-      task.date < todayDate &&
-      task.date < selectedDate;
-
-    if (!isPastScheduledDay) return false;
+    if (task.date < selectedDate && task.date >= todayDate) {
+      return false;
+    }
 
     if (seenObjectiveIds.has(task.id)) return false;
 
@@ -3217,7 +3577,7 @@ function scheduleDailyGoalActivities(plan) {
   });
 
   // =====================================
-  // MATCH OBJECTIVES TO DURATIONS
+  // PREPARE ACTIVITIES
   // =====================================
 
   const activities = [];
@@ -3234,11 +3594,7 @@ function scheduleDailyGoalActivities(plan) {
         )
       : null;
 
-    const title =
-      activity?.title ||
-      task.title ||
-      goal?.title ||
-      "Untitled activity";
+    const title = getTaskTitle(task);
 
     const duration = Number(
       task.estimatedMinutes ??
@@ -3246,63 +3602,6 @@ function scheduleDailyGoalActivities(plan) {
       activity?.durationMinutes ??
       0
     );
-
-    const target = Math.max(
-      1,
-      Number(task.target) || 1
-    );
-
-    const achieved = Math.min(
-      target,
-      Math.max(0, Number(task.achieved) || 0)
-    );
-
-    const remainingRatio = (target - achieved) / target;
-
-    const objectiveRemainingMinutes = Math.ceil(
-      duration * remainingRatio
-    );
-
-    // Persistent session completion records.
-    task.completedSessions = Array.isArray(task.completedSessions)
-      ? task.completedSessions
-      : [];
-
-    const completedSessionMinutes = task.completedSessions.reduce(
-      (total, session) => {
-
-        if (!session || session.completed !== true) return total;
-
-        return total + Math.max(
-          0,
-          Number(session.minutes) || 0
-        );
-      },
-      0
-    );
-
-    const remainingMinutes = Math.max(
-      0,
-      objectiveRemainingMinutes - completedSessionMinutes
-    );
-
-    const carryForwardDays = Math.max(
-      0,
-      Math.round(
-        (
-          new Date(`${selectedDate}T00:00:00`) -
-          new Date(`${task.date}T00:00:00`)
-        ) / 86400000
-      )
-    );
-
-    const carryForwardDetails = {
-      originalDate: task.date,
-      carriedFromDate: task.date,
-      carryForwardDays,
-      isOverdue: task.date < selectedDate,
-      isCarryForward: task.date < selectedDate
-    };
 
     if (
       !Number.isFinite(duration) ||
@@ -3313,18 +3612,25 @@ function scheduleDailyGoalActivities(plan) {
       unscheduledActivities.push({
 
         id: `unscheduled-${task.id}`,
-
         title,
-
         type: "daily-objective",
 
         goalId: task.goalId || null,
         activityId: task.activityId || null,
         dailyObjectiveId: task.id,
 
-        ...carryForwardDetails,
+        originalDate: task.date,
+        carriedFromDate: task.date,
 
-        readingType: task.readingType || null,
+        carryForwardDays: Math.max(
+          0,
+          Math.round(
+            (
+              new Date(`${selectedDate}T00:00:00`) -
+              new Date(`${task.date}T00:00:00`)
+            ) / 86400000
+          )
+        ),
 
         target: task.target,
         unit: task.unit || "",
@@ -3341,19 +3647,351 @@ function scheduleDailyGoalActivities(plan) {
       return;
     }
 
+    const remainingMinutes = getRemainingMinutes(task);
+
     if (remainingMinutes <= 0) return;
+
+    const carryForwardDays = Math.max(
+      0,
+      Math.round(
+        (
+          new Date(`${selectedDate}T00:00:00`) -
+          new Date(`${task.date}T00:00:00`)
+        ) / 86400000
+      )
+    );
 
     activities.push({
       task,
-      activity,
-      duration,
       title,
-      carryForwardDays,
+      duration,
       remainingMinutes,
-      completedSessionMinutes
+      carryForwardDays
     });
 
   });
+
+  // =====================================
+  // OTHER DAY: CALCULATE REQUIRED WAKE TIME
+  // INCLUDING MORNING PREPARATION
+  // =====================================
+
+  let calculatedPreparationStart = wakeMinutes;
+  let calculatedPreparationEnd = wakeMinutes;
+
+  if (plan.dayType === "other" && !dayHasStarted) {
+
+    const earliestWakeMinutes = Number(
+      plan.planningSettings?.earliestWakeTimeMinutes ?? 300
+    );
+
+    const latestWakeMinutes = Number(
+      plan.planningSettings?.latestWakeTimeMinutes ?? 420
+    );
+
+    const requiredActivityMinutes = activities.reduce(
+      (total, item) => total + item.remainingMinutes,
+      0
+    );
+
+    const requiredPrayerMinutes = prayerObjectives.reduce(
+      (total, task) => total + getRemainingMinutes(task),
+      0
+    );
+
+    // Fixed commitments, including any existing preparation event.
+
+    const fixedSchedule =
+      Array.isArray(plan.baseSchedule)
+        ? plan.baseSchedule
+        : plan.schedule;
+
+    const fixedIntervals = fixedSchedule
+      .filter(item =>
+        item.type !== "sleep" &&
+        item.type !== "personal"
+      )
+      .map(item => ({
+        start: Math.max(
+          earliestWakeMinutes,
+          Number(item.startMinutes)
+        ),
+        end: Math.min(
+          bedtimeMinutes,
+          Number(item.endMinutes)
+        )
+      }))
+      .filter(item =>
+        Number.isFinite(item.start) &&
+        Number.isFinite(item.end) &&
+        item.end > item.start
+      )
+      .sort((a, b) => a.start - b.start);
+
+    const mergedFixedIntervals = [];
+
+    fixedIntervals.forEach(interval => {
+
+      const previous =
+        mergedFixedIntervals[mergedFixedIntervals.length - 1];
+
+      if (previous && interval.start <= previous.end) {
+
+        previous.end = Math.max(
+          previous.end,
+          interval.end
+        );
+
+      } else {
+
+        mergedFixedIntervals.push({ ...interval });
+
+      }
+
+    });
+
+    const fixedMinutes = mergedFixedIntervals.reduce(
+      (total, item) =>
+        total + item.end - item.start,
+      0
+    );
+
+    // Do not count preparation twice if it already exists
+    // as a fixed event in the base timetable.
+
+    const preparationAlreadyScheduled =
+      Boolean(existingPreparationEvent);
+
+    const additionalPreparationMinutes =
+      preparationAlreadyScheduled
+        ? 0
+        : morningPreparationMinutes;
+
+    const requiredMinutes =
+      requiredActivityMinutes +
+      requiredPrayerMinutes +
+      fixedMinutes +
+      additionalPreparationMinutes;
+
+    const calculatedWakeTime =
+      bedtimeMinutes - requiredMinutes;
+
+    const previousWakeMinutes = wakeMinutes;
+
+    wakeMinutes = Math.max(
+      earliestWakeMinutes,
+      Math.min(
+        latestWakeMinutes,
+        calculatedWakeTime
+      )
+    );
+
+    plan.wakeTime = formatTime(wakeMinutes);
+
+    plan.sleepHours =
+      (wakeMinutes + 1440 - bedtimeMinutes) / 60;
+
+    // Move morning prayer to the newly calculated wake time.
+
+    scheduledEvents.forEach(event => {
+
+      if (
+        event.sessionId ===
+        `prayer-morning-${event.dailyObjectiveId}`
+      ) {
+
+        event.startMinutes = wakeMinutes;
+
+        event.endMinutes =
+          wakeMinutes + event.sessionMinutes;
+
+        event.startTime = formatTime(event.startMinutes);
+        event.endTime = formatTime(event.endMinutes);
+
+      }
+
+    });
+
+    // Preparation begins after the morning prayer session.
+    // This prevents prayer and preparation from overlapping.
+
+    const morningPrayerEnd = scheduledEvents
+      .filter(event =>
+        String(event.sessionId || "").startsWith("prayer-morning-")
+      )
+      .reduce(
+        (latest, event) =>
+          Math.max(latest, Number(event.endMinutes) || 0),
+        wakeMinutes
+      );
+
+    if (existingPreparationEvent) {
+
+      calculatedPreparationStart = Math.max(
+        morningPrayerEnd,
+        Number(existingPreparationEvent.startMinutes) || morningPrayerEnd
+      );
+
+      calculatedPreparationEnd =
+        Number(existingPreparationEvent.endMinutes) ||
+        (
+          calculatedPreparationStart +
+          morningPreparationMinutes
+        );
+
+      // Move the existing preparation event when necessary.
+
+      existingPreparationEvent.startMinutes =
+        calculatedPreparationStart;
+
+      existingPreparationEvent.endMinutes =
+        calculatedPreparationEnd;
+
+      existingPreparationEvent.startTime =
+        formatTime(calculatedPreparationStart);
+
+      existingPreparationEvent.endTime =
+        formatTime(calculatedPreparationEnd);
+
+    } else {
+
+      calculatedPreparationStart = morningPrayerEnd;
+
+      calculatedPreparationEnd =
+        calculatedPreparationStart +
+        morningPreparationMinutes;
+
+      if (morningPreparationMinutes > 0) {
+
+        scheduledEvents.push({
+
+          id: "other-day-morning-preparation",
+
+          title: "Morning preparation",
+
+          type: "routine",
+
+          startMinutes: calculatedPreparationStart,
+          endMinutes: calculatedPreparationEnd,
+
+          startTime: formatTime(calculatedPreparationStart),
+          endTime: formatTime(calculatedPreparationEnd),
+
+          flexible: false
+
+        });
+
+      }
+
+    }
+
+    // Update original sleep and waking boundaries.
+
+    [...plan.schedule, ...(plan.baseSchedule || [])]
+      .forEach(item => {
+
+        if (item.type === "sleep") {
+
+          item.endMinutes = wakeMinutes + 1440;
+          item.endTime = formatTime(wakeMinutes);
+
+        }
+
+        if (
+          item.type === "personal" &&
+          Number(item.startMinutes) === previousWakeMinutes
+        ) {
+
+          item.startMinutes = wakeMinutes;
+          item.startTime = formatTime(wakeMinutes);
+
+        }
+
+      });
+
+    console.log("ASCEND Other Day wake calculation:", {
+
+      requiredActivityMinutes,
+      requiredPrayerMinutes,
+      morningPreparationMinutes,
+      additionalPreparationMinutes,
+      fixedMinutes,
+
+      previousWakeTime: formatTime(previousWakeMinutes),
+      calculatedWakeTime: formatTime(wakeMinutes),
+
+      preparationStart: formatTime(calculatedPreparationStart),
+      preparationEnd: formatTime(calculatedPreparationEnd),
+
+      minimumWakeTime: formatTime(earliestWakeMinutes),
+      maximumWakeTime: formatTime(latestWakeMinutes)
+
+    });
+
+  }
+
+  // =====================================
+  // OTHER DAY PREPARATION FOR ALREADY STARTED DAYS
+  // =====================================
+
+  if (plan.dayType === "other" && dayHasStarted) {
+
+    const morningPrayerEnd = scheduledEvents
+      .filter(event =>
+        String(event.sessionId || "").startsWith("prayer-morning-")
+      )
+      .reduce(
+        (latest, event) =>
+          Math.max(latest, Number(event.endMinutes) || 0),
+        wakeMinutes
+      );
+
+    if (existingPreparationEvent) {
+
+      calculatedPreparationStart =
+        Number(existingPreparationEvent.startMinutes) ||
+        morningPrayerEnd;
+
+      calculatedPreparationEnd =
+        Number(existingPreparationEvent.endMinutes) ||
+        (
+          calculatedPreparationStart +
+          morningPreparationMinutes
+        );
+
+    } else {
+
+      calculatedPreparationStart = morningPrayerEnd;
+
+      calculatedPreparationEnd =
+        calculatedPreparationStart +
+        morningPreparationMinutes;
+
+      if (morningPreparationMinutes > 0) {
+
+        scheduledEvents.push({
+
+          id: "other-day-morning-preparation",
+
+          title: "Morning preparation",
+
+          type: "routine",
+
+          startMinutes: calculatedPreparationStart,
+          endMinutes: calculatedPreparationEnd,
+
+          startTime: formatTime(calculatedPreparationStart),
+          endTime: formatTime(calculatedPreparationEnd),
+
+          flexible: false
+
+        });
+
+      }
+
+    }
+
+  }
 
   // =====================================
   // IDENTIFY FLEXIBLE TIME WINDOWS
@@ -3370,12 +4008,75 @@ function scheduleDailyGoalActivities(plan) {
     )
   );
 
-  const occupiedSlots = plan.schedule
-    .filter(item => !eligibleOriginals.has(item))
-    .map(item => ({
+  if (plan.dayType === "other") {
+
+    eligibleOriginals.clear();
+
+    const flexibleStart = Math.max(
+      wakeMinutes,
+      calculatedPreparationEnd
+    );
+
+    eligibleOriginals.add({
+
+      id: "other-day-flexible-window",
+
+      title: "Other Day activities",
+
+      type: "personal",
+
+      startMinutes: flexibleStart,
+      endMinutes: bedtimeMinutes,
+
+      startTime: formatTime(flexibleStart),
+      endTime: formatTime(bedtimeMinutes),
+
+      flexible: true
+
+    });
+
+  }
+
+  // =====================================
+  // OCCUPIED TIME
+  // =====================================
+
+  const occupiedSchedule =
+    plan.dayType === "other" &&
+    Array.isArray(plan.baseSchedule)
+      ? plan.baseSchedule
+      : plan.schedule;
+
+  const occupiedSlots = [
+
+    ...occupiedSchedule
+      .filter(item => {
+
+        if (plan.dayType === "other" && item.type === "personal") {
+          return false;
+        }
+
+        return !eligibleOriginals.has(item);
+
+      })
+      .map(item => ({
+        start: Number(item.startMinutes),
+        end: Number(item.endMinutes)
+      })),
+
+    ...scheduledEvents.map(item => ({
       start: Number(item.startMinutes),
       end: Number(item.endMinutes)
-    }))
+    })),
+
+    ...(dayHasStarted
+      ? completedObjectiveEvents.map(item => ({
+          start: Number(item.startMinutes),
+          end: Number(item.endMinutes)
+        }))
+      : [])
+
+  ]
     .filter(slot =>
       Number.isFinite(slot.start) &&
       Number.isFinite(slot.end) &&
@@ -3384,7 +4085,7 @@ function scheduleDailyGoalActivities(plan) {
     .sort((a, b) => a.start - b.start);
 
   // =====================================
-  // FIND AVAILABLE TIME
+  // IDENTIFY AVAILABLE SLOTS
   // =====================================
 
   const availableSlots = [];
@@ -3398,7 +4099,9 @@ function scheduleDailyGoalActivities(plan) {
       !Number.isFinite(originalStart) ||
       !Number.isFinite(originalEnd) ||
       originalEnd <= originalStart
-    ) return;
+    ) {
+      return;
+    }
 
     let cursor = originalStart;
 
@@ -3409,22 +4112,17 @@ function scheduleDailyGoalActivities(plan) {
 
     overlappingBusySlots.forEach(busy => {
 
-      const busyStart = Math.max(
-        busy.start,
-        originalStart
-      );
-
-      const busyEnd = Math.min(
-        busy.end,
-        originalEnd
-      );
+      const busyStart = Math.max(busy.start, originalStart);
+      const busyEnd = Math.min(busy.end, originalEnd);
 
       if (busyStart > cursor) {
+
         availableSlots.push({
           original,
           start: cursor,
           end: busyStart
         });
+
       }
 
       cursor = Math.max(cursor, busyEnd);
@@ -3432,16 +4130,39 @@ function scheduleDailyGoalActivities(plan) {
     });
 
     if (cursor < originalEnd) {
+
       availableSlots.push({
         original,
         start: cursor,
         end: originalEnd
       });
+
     }
 
   });
 
-  availableSlots.sort((a, b) => a.start - b.start);
+  // =====================================
+  // PRIORITIZE EVENING BEFORE MORNING
+  // =====================================
+
+  const getSlotPriority = slot => {
+
+    if (slot.original.type === "break") return 2;
+
+    if (slot.start >= 12 * 60) return 0;
+
+    return 1;
+  };
+
+  availableSlots.sort((a, b) => {
+
+    const difference =
+      getSlotPriority(a) - getSlotPriority(b);
+
+    if (difference !== 0) return difference;
+
+    return a.start - b.start;
+  });
 
   // =====================================
   // PRIORITIZE OLDEST OBJECTIVES
@@ -3452,22 +4173,32 @@ function scheduleDailyGoalActivities(plan) {
   );
 
   // =====================================
-  // ALLOCATE INDIVIDUAL SESSIONS
+  // ALLOCATE SESSIONS
   // =====================================
 
   activities.forEach(({
     task,
-    duration,
     title,
-    carryForwardDays,
+    duration,
     remainingMinutes,
-    completedSessionMinutes
+    carryForwardDays
   }) => {
 
     let minutesLeft = remainingMinutes;
     let sessionNumber = 0;
 
-    const startingCompletedMinutes = completedSessionMinutes;
+    const startingCompletedMinutes = (
+      task.completedSessions || []
+    ).reduce((total, session) => {
+
+      if (session?.completed !== true) return total;
+
+      return total + Math.max(
+        0,
+        Number(session.minutes) || 0
+      );
+
+    }, 0);
 
     for (const slot of availableSlots) {
 
@@ -3482,7 +4213,14 @@ function scheduleDailyGoalActivities(plan) {
         minutesLeft
       );
 
-      const start = slot.start;
+      const isMorningPersonal =
+        slot.original.type === "personal" &&
+        slot.start < 12 * 60;
+
+      const start = isMorningPersonal
+        ? slot.end - allocatedMinutes
+        : slot.start;
+
       const end = start + allocatedMinutes;
 
       sessionNumber++;
@@ -3537,57 +4275,170 @@ function scheduleDailyGoalActivities(plan) {
 
       });
 
-      slot.start = end;
+      if (isMorningPersonal) {
+        slot.end = start;
+      } else {
+        slot.start = end;
+      }
+
       minutesLeft -= allocatedMinutes;
 
     }
 
     // =====================================
-    // KEEP UNFINISHED WORK IN THE QUEUE
+    // CARRY FORWARD REMAINING WORK
     // =====================================
 
     if (minutesLeft > 0) {
 
-      unscheduledActivities.push({
+      const existingQueueItem = unscheduledActivities.find(
+        item => item.dailyObjectiveId === task.id
+      );
 
-        id: `unscheduled-${task.id}`,
+      if (existingQueueItem) {
 
-        title,
+        existingQueueItem.estimatedMinutes = minutesLeft;
 
-        type: "daily-objective",
+        existingQueueItem.scheduledMinutes =
+          remainingMinutes - minutesLeft;
 
-        goalId: task.goalId || null,
-        activityId: task.activityId || null,
-        dailyObjectiveId: task.id,
+      } else {
 
-        originalDate: task.date,
-        carriedFromDate: task.date,
-        carryForwardDays,
+        unscheduledActivities.push({
 
-        isOverdue: task.date < selectedDate,
-        isCarryForward: task.date < selectedDate,
+          id: `unscheduled-${task.id}`,
 
-        readingType: task.readingType || null,
+          title,
+          type: "daily-objective",
 
-        target: task.target,
-        unit: task.unit || "",
-        achieved: task.achieved || 0,
+          goalId: task.goalId || null,
+          activityId: task.activityId || null,
+          dailyObjectiveId: task.id,
 
-        estimatedMinutes: minutesLeft,
-        originalEstimatedMinutes: duration,
+          originalDate: task.date,
+          carriedFromDate: task.date,
+          carryForwardDays,
 
-        scheduledMinutes: remainingMinutes - minutesLeft,
+          isOverdue: task.date < selectedDate,
+          isCarryForward: task.date < selectedDate,
 
-        reason: `Only part of this activity could fit. ${minutesLeft} minutes remain. This work must carry forward until completed.`
+          readingType: task.readingType || null,
 
-      });
+          target: task.target,
+          unit: task.unit || "",
+          achieved: task.achieved || 0,
+
+          estimatedMinutes: minutesLeft,
+          originalEstimatedMinutes: duration,
+
+          scheduledMinutes: remainingMinutes - minutesLeft,
+
+          reason: `Only part of this activity could fit. ${minutesLeft} minutes remain. This work must carry forward until completed.`
+
+        });
+
+      }
 
     }
 
   });
 
   // =====================================
-  // PRESERVE UNUSED FLEXIBLE TIME
+  // CONVERT UNUSED MORNING TIME INTO SLEEP
+  // NORMAL WORKING DAY ONLY
+  // =====================================
+
+  let absorbedMorningMinutes = 0;
+
+  if (plan.dayType !== "other") {
+
+    const latestWakeTime = Number(
+      plan.planningSettings?.latestWakeTimeMinutes ?? 420
+    );
+
+    const preparationStart = Number(
+      plan.planningSettings?.preparationStartMinutes ?? 1440
+    );
+
+    const morningPersonalSlots = availableSlots
+      .filter(slot =>
+        slot.original.type === "personal" &&
+        slot.start < 12 * 60 &&
+        slot.end > slot.start
+      )
+      .sort((a, b) => a.start - b.start);
+
+    if (morningPersonalSlots.length) {
+
+      const firstMorningSlot = morningPersonalSlots[0];
+
+      if (firstMorningSlot.start <= wakeMinutes) {
+
+        const remainingMorningMinutes =
+          firstMorningSlot.end - firstMorningSlot.start;
+
+        const maximumWakeTime = Math.min(
+          latestWakeTime,
+          preparationStart
+        );
+
+        absorbedMorningMinutes = Math.min(
+          remainingMorningMinutes,
+          Math.max(0, maximumWakeTime - wakeMinutes)
+        );
+
+        if (absorbedMorningMinutes > 0) {
+
+          firstMorningSlot.start += absorbedMorningMinutes;
+
+          const newWakeTime =
+            wakeMinutes + absorbedMorningMinutes;
+
+          plan.wakeTime = formatTime(newWakeTime);
+
+          plan.sleepHours =
+            (newWakeTime + 1440 - bedtimeMinutes) / 60;
+
+          plan.schedule.forEach(item => {
+
+            if (item.type !== "sleep") return;
+
+            item.endMinutes = newWakeTime + 1440;
+            item.endTime = formatTime(newWakeTime);
+
+          });
+
+          (plan.baseSchedule || []).forEach(item => {
+
+            if (item.type === "sleep") {
+
+              item.endMinutes = newWakeTime + 1440;
+              item.endTime = formatTime(newWakeTime);
+
+            }
+
+            if (
+              item.type === "personal" &&
+              Number(item.startMinutes) === wakeMinutes
+            ) {
+
+              item.startMinutes = newWakeTime;
+              item.startTime = formatTime(newWakeTime);
+
+            }
+
+          });
+
+        }
+
+      }
+
+    }
+
+  }
+
+  // =====================================
+  // RESTORE UNUSED FLEXIBLE TIME
   // =====================================
 
   const replacementEvents = [];
@@ -3617,50 +4468,128 @@ function scheduleDailyGoalActivities(plan) {
   });
 
   // =====================================
+  // FINAL LIVE COMPLETION VALIDATION
+  // =====================================
+
+  const validCompletedEvents = completedObjectiveEvents.filter(event => {
+
+    const task = getTask(event.dailyObjectiveId);
+
+    if (!task) return false;
+
+    return (
+      isCompleted(task) ||
+      isSessionCompleted(task, event.sessionId)
+    );
+
+  });
+
+  // =====================================
   // REBUILD TIMETABLE
   // =====================================
 
-  plan.schedule = [
+  if (
+    plan.dayType === "other" &&
+    Array.isArray(plan.baseSchedule)
+  ) {
 
-    ...plan.schedule.filter(item =>
-      !eligibleOriginals.has(item)
-    ),
+    plan.schedule = [
 
-    ...scheduledEvents,
+      ...plan.baseSchedule.filter(item =>
+        item.type !== "personal"
+      ),
 
-    ...replacementEvents
+      ...scheduledEvents,
 
-  ].sort((a, b) =>
-    a.startMinutes - b.startMinutes
+      ...replacementEvents,
+
+      ...validCompletedEvents
+
+    ];
+
+  } else {
+
+    plan.schedule = [
+
+      ...plan.schedule.filter(item =>
+        !eligibleOriginals.has(item)
+      ),
+
+      ...scheduledEvents,
+
+      ...replacementEvents,
+
+      ...validCompletedEvents
+
+    ];
+
+  }
+
+  plan.schedule.sort((a, b) =>
+    Number(a.startMinutes) - Number(b.startMinutes)
   );
 
   plan.unscheduledActivities = unscheduledActivities;
+  plan.fixedObjectiveIds = [...fixedObjectiveIds];
+  plan.completedObjectiveEvents = validCompletedEvents;
 
-  console.log("ASCEND session-based scheduling:", {
+  console.log("ASCEND daily scheduling results:", {
 
     date: selectedDate,
+    dayType: plan.dayType,
+    dayHasStarted,
 
-    totalPendingObjectives: dailyObjectives.length,
+    wakeTime: plan.wakeTime,
+    bedtime: plan.bedtime,
 
-    fixedTimeObjectives: fixedObjectiveIds.size,
+    morningPreparationMinutes:
+      plan.dayType === "other"
+        ? morningPreparationMinutes
+        : 0,
 
-    carryForwardObjectives: dailyObjectives.filter(
-      task => task.date < selectedDate
-    ).length,
+    morningPreparationStart:
+      plan.dayType === "other"
+        ? formatTime(calculatedPreparationStart)
+        : null,
+
+    morningPreparationEnd:
+      plan.dayType === "other"
+        ? formatTime(calculatedPreparationEnd)
+        : null,
+
+    pendingObjectives: dailyObjectives.length,
+
+    completedObjectivesPreserved: validCompletedEvents.length,
 
     scheduledSessions: scheduledEvents.length,
 
-    unscheduledObjectives: unscheduledActivities.length,
-
     scheduledMinutes: scheduledEvents.reduce(
       (total, item) =>
-        total + item.sessionMinutes,
+        total + (Number(item.sessionMinutes) || 0),
       0
-    )
+    ),
+
+    absorbedMorningMinutes,
+
+    remainingUnallocatedMinutes: unscheduledActivities.reduce(
+      (total, item) =>
+        total + Math.max(
+          0,
+          Number(item.estimatedMinutes) || 0
+        ),
+      0
+    ),
+
+    unallocatedTimeWindows: replacementEvents.map(item => ({
+      start: item.startTime,
+      end: item.endTime
+    }))
 
   });
 
 }
+
+
 
 // =====================================
 // RENDER GENERATED DAILY TIMELINE
@@ -3685,7 +4614,13 @@ function renderDailyTimeline() {
     !plan ||
     (
       (!Array.isArray(plan.schedule) || !plan.schedule.length) &&
-      !unscheduled.length
+      !unscheduled.length &&
+      !(data.daily || []).some(task =>
+        (task.completedSessions || []).some(session =>
+          session?.completed === true &&
+          (!session.date || session.date === plan?.date)
+        )
+      )
     )
   ) {
 
@@ -3738,7 +4673,11 @@ function renderDailyTimeline() {
 
   const formatTime = minutes => {
 
-    const normalized = ((minutes % 1440) + 1440) % 1440;
+    if (!Number.isFinite(Number(minutes))) {
+      return "Time unavailable";
+    }
+
+    const normalized = ((Number(minutes) % 1440) + 1440) % 1440;
 
     const hours = Math.floor(normalized / 60);
     const mins = normalized % 60;
@@ -3772,14 +4711,23 @@ function renderDailyTimeline() {
       "'": "&#039;"
     })[char]);
 
+  const dailyTasks = data.daily || [];
+
   const getObjective = item => {
 
     if (!item.dailyObjectiveId) return null;
 
-    return (data.daily || []).find(
+    return dailyTasks.find(
       task => task.id === item.dailyObjectiveId
     ) || null;
   };
+
+  const getTaskForSession = sessionId =>
+    dailyTasks.find(task =>
+      (task.completedSessions || []).some(
+        session => session.sessionId === sessionId
+      )
+    ) || null;
 
   const getCompletedSessionMinutes = task => {
 
@@ -3802,16 +4750,90 @@ function renderDailyTimeline() {
     (Number(task?.target) || 1);
 
   // =====================================
+  // BUILD SCHEDULE
+  // =====================================
+
+  const seenSessionIds = new Set();
+
+  const schedule = (plan.schedule || []).filter(item => {
+
+    if (!item.sessionId) return true;
+
+    if (seenSessionIds.has(item.sessionId)) {
+      return false;
+    }
+
+    seenSessionIds.add(item.sessionId);
+    return true;
+
+  });
+
+  // =====================================
+  // RESTORE COMPLETED SESSIONS
+  // WITHOUT CREATING DUPLICATES
+  // =====================================
+
+  const scheduledSessionIds = new Set(
+    schedule
+      .filter(item => item.sessionId)
+      .map(item => item.sessionId)
+  );
+
+  const recoveredSessions = [];
+
+  dailyTasks.forEach(task => {
+
+    (task.completedSessions || []).forEach(session => {
+
+      if (
+        session?.completed !== true ||
+        !session.sessionId ||
+        scheduledSessionIds.has(session.sessionId) ||
+        (session.date && session.date !== plan.date)
+      ) {
+        return;
+      }
+
+      scheduledSessionIds.add(session.sessionId);
+
+      recoveredSessions.push({
+        sessionId: session.sessionId,
+        dailyObjectiveId: task.id,
+        sessionNumber: session.sessionNumber || "",
+        sessionMinutes: Number(session.minutes) || 0,
+        estimatedMinutes: Number(session.minutes) || 0,
+        title: task.title || task.name || "Completed objective session",
+        type: task.type || "daily-objective",
+        startMinutes: null,
+        endMinutes: null,
+        sessionCompleted: true,
+        completed: true,
+        timeUnavailable: true
+      });
+
+    });
+
+  });
+
+  schedule.push(...recoveredSessions);
+
+  // =====================================
   // SORT TIMETABLE
   // =====================================
 
-  const schedule = [...(plan.schedule || [])].sort((a, b) => {
+  schedule.sort((a, b) => {
+
+    const aHasTime = Number.isFinite(Number(a.startMinutes));
+    const bHasTime = Number.isFinite(Number(b.startMinutes));
 
     if (a.type === "sleep" && b.type !== "sleep") return 1;
     if (b.type === "sleep" && a.type !== "sleep") return -1;
 
-    return Number(a.startMinutes || 0) -
-      Number(b.startMinutes || 0);
+    if (!aHasTime && bHasTime) return 1;
+    if (aHasTime && !bHasTime) return -1;
+
+    return (Number(a.startMinutes) || 0) -
+      (Number(b.startMinutes) || 0);
   });
 
   const activities = schedule.filter(
@@ -3819,12 +4841,20 @@ function renderDailyTimeline() {
   );
 
   const totalScheduledMinutes = activities.reduce(
-    (total, item) =>
-      total + Math.max(
+    (total, item) => {
+
+      if (
+        !Number.isFinite(Number(item.startMinutes)) ||
+        !Number.isFinite(Number(item.endMinutes))
+      ) {
+        return total;
+      }
+
+      return total + Math.max(
         0,
-        Number(item.endMinutes || 0) -
-        Number(item.startMinutes || 0)
-      ),
+        Number(item.endMinutes) - Number(item.startMinutes)
+      );
+    },
     0
   );
 
@@ -3836,14 +4866,16 @@ function renderDailyTimeline() {
 
   activities.forEach(item => {
 
-    const task = getObjective(item);
+    const task =
+      getObjective(item) ||
+      (item.sessionId ? getTaskForSession(item.sessionId) : null);
 
     if (task) linkedObjectives.set(task.id, task);
   });
 
   unscheduled.forEach(item => {
 
-    const task = (data.daily || []).find(
+    const task = dailyTasks.find(
       daily => daily.id === item.dailyObjectiveId
     );
 
@@ -3869,7 +4901,9 @@ function renderDailyTimeline() {
 
     if (item.type !== "goal-activity") return;
 
-    const task = getObjective(item);
+    const task =
+      getObjective(item) ||
+      (item.sessionId ? getTaskForSession(item.sessionId) : null);
 
     if (task) goalObjectives.set(task.id, task);
   });
@@ -3932,21 +4966,22 @@ function renderDailyTimeline() {
       if (!checkbox) return;
 
       const sessionId = checkbox.dataset.sessionCompletion;
-
       const currentPlan = window.ascendWorkdayPlan;
+
+      // Always use the current data array.
+      const currentDailyTasks = data.daily || [];
 
       const session = currentPlan?.schedule?.find(
         item => item.sessionId === sessionId
       );
 
-      if (!session) {
-        toast("Could not find this scheduled session.");
-        renderDailyTimeline();
-        return;
-      }
-
-      const task = (data.daily || []).find(
-        item => item.id === session.dailyObjectiveId
+      const task = currentDailyTasks.find(item =>
+        item.id === session?.dailyObjectiveId
+      ) || currentDailyTasks.find(item =>
+        Array.isArray(item.completedSessions) &&
+        item.completedSessions.some(record =>
+          record.sessionId === sessionId
+        )
       );
 
       if (!task) {
@@ -3963,72 +4998,170 @@ function renderDailyTimeline() {
         item => item.sessionId === sessionId
       );
 
-      if (checkbox.checked) {
+      // -------------------------------------
+      // GET UNIQUE SESSIONS FOR THIS OBJECTIVE
+      // -------------------------------------
 
-        if (!existingRecord) {
+      const objectiveSessions = [
+        ...new Map(
+          (currentPlan?.schedule || [])
+            .filter(item =>
+              item.dailyObjectiveId === task.id &&
+              item.sessionId
+            )
+            .map(item => [item.sessionId, item])
+        ).values()
+      ];
 
-          task.completedSessions.push({
-            sessionId,
-            minutes: Number(
-              session.sessionMinutes ||
-              session.estimatedMinutes ||
-              (
-                Number(session.endMinutes) -
-                Number(session.startMinutes)
-              )
-            ),
-            completed: true,
-            completedAt: new Date().toISOString(),
-            date: currentPlan.date
-          });
+      const getMinutes = item => {
 
-        } else {
-
-          existingRecord.completed = true;
-          existingRecord.completedAt = new Date().toISOString();
-
-        }
-
-      } else {
-
-        task.completedSessions = task.completedSessions.filter(
-          item => item.sessionId !== sessionId
+        const duration = Number(
+          item?.sessionMinutes ??
+          item?.estimatedMinutes ??
+          (
+            Number(item?.endMinutes) -
+            Number(item?.startMinutes)
+          )
         );
+
+        return Number.isFinite(duration) && duration > 0
+          ? duration
+          : 0;
+      };
+
+      const sessionMinutes =
+        getMinutes(session) ||
+        getMinutes(existingRecord);
+
+      // Include the selected session if it is not in the
+      // current schedule, such as a recovered completed session.
+      if (
+        !objectiveSessions.some(item =>
+          item.sessionId === sessionId
+        )
+      ) {
+        objectiveSessions.push({
+          sessionId,
+          sessionMinutes
+        });
+      }
+
+      const totalSessionMinutes = objectiveSessions.reduce(
+        (sum, item) => sum + getMinutes(item),
+        0
+      );
+
+      // -------------------------------------
+      // CALCULATE THIS SESSION'S SHARE
+      // -------------------------------------
+
+      const target = Math.max(
+        0,
+        Number(task.target) || 0
+      );
+
+      let sessionAchievement = 0;
+
+      if (target > 0 && totalSessionMinutes > 0) {
+
+        sessionAchievement =
+          target *
+          (sessionMinutes / totalSessionMinutes);
+
+      } else if (
+        target > 0 &&
+        objectiveSessions.length === 1
+      ) {
+
+        sessionAchievement = target;
 
       }
 
       try {
 
-        // Rebuild workday timetable from its original commitments.
-        if (
-  Array.isArray(currentPlan.baseSchedule) &&
-  typeof refreshSavedDailyPlan === "function"
-) {
+        // -------------------------------------
+        // CHECK SESSION
+        // -------------------------------------
 
-          refreshSavedDailyPlan(
-            currentPlan,
-            currentPlan.date
+        if (checkbox.checked) {
+
+          if (!existingRecord) {
+
+            task.completedSessions.push({
+              sessionId,
+              minutes: sessionMinutes,
+              achieved: sessionAchievement,
+              completed: true,
+              completedAt: new Date().toISOString(),
+              date: currentPlan?.date || task.date
+            });
+
+          } else {
+
+            existingRecord.minutes =
+              Number(existingRecord.minutes) || sessionMinutes;
+
+            // Also populate achievement for older records
+            // that were saved before this progress update.
+            existingRecord.achieved =
+              Number.isFinite(Number(existingRecord.achieved)) &&
+              existingRecord.achieved !== undefined
+                ? Number(existingRecord.achieved)
+                : sessionAchievement;
+
+            existingRecord.completed = true;
+            existingRecord.completedAt = new Date().toISOString();
+            existingRecord.date =
+              existingRecord.date || currentPlan?.date || task.date;
+
+          }
+
+        } else {
+
+          // -------------------------------------
+          // UNCHECK SESSION
+          // -------------------------------------
+
+          task.completedSessions = task.completedSessions.filter(
+            item => item.sessionId !== sessionId
           );
 
         }
 
+        // -------------------------------------
+        // RECALCULATE DAILY OBJECTIVE ACHIEVEMENT
+        // -------------------------------------
+
+        const achieved = task.completedSessions
+          .filter(item => item.completed === true)
+          .reduce(
+            (sum, item) => {
+              const amount = Number(item.achieved);
+
+              return sum + (
+                Number.isFinite(amount) && amount > 0
+                  ? amount
+                  : 0
+              );
+            },
+            0
+          );
+
+        task.achieved = Math.min(
+          target || Infinity,
+          achieved
+        );
+
+        // -------------------------------------
+        // SAVE AND REFRESH ALL PROGRESS VIEWS
+        // -------------------------------------
+
         await save();
 
-        if (typeof renderDaily === "function") {
-          renderDaily();
-        }
-
-        if (typeof renderGoals === "function") {
-          renderGoals();
-        }
-
-        if (typeof renderDashboard === "function") {
-          renderDashboard();
-        }
-
-        if (typeof renderAnalytics === "function") {
-          renderAnalytics();
-        }
+        if (typeof renderDaily === "function") renderDaily();
+        if (typeof renderGoals === "function") renderGoals();
+        if (typeof renderDashboard === "function") renderDashboard();
+        if (typeof renderAnalytics === "function") renderAnalytics();
 
         if (typeof renderRecommendations === "function") {
           renderRecommendations();
@@ -4039,16 +5172,22 @@ function renderDailyTimeline() {
         toast(
           checkbox.checked
             ? "Session completed and progress saved."
-            : "Session reopened and remaining time restored."
+            : "Session reopened and progress updated."
         );
 
       } catch (error) {
 
-        console.error("Unable to save session progress:", error);
+        console.error(
+          "Unable to save session progress:",
+          error
+        );
 
-        toast("Unable to save session progress. Please try again.");
+        toast(
+          "Unable to save session progress. Please try again."
+        );
 
         renderDailyTimeline();
+
       }
 
     });
@@ -4062,18 +5201,34 @@ function renderDailyTimeline() {
 
   const timetableRows = schedule.map(item => {
 
-    const task = getObjective(item);
+    const task =
+      getObjective(item) ||
+      (item.sessionId ? getTaskForSession(item.sessionId) : null);
 
-    const start = formatTime(item.startMinutes);
-    const end = formatTime(item.endMinutes);
+    const hasTime =
+      Number.isFinite(Number(item.startMinutes)) &&
+      Number.isFinite(Number(item.endMinutes));
 
-    const nextDay = Number(item.endMinutes) >= 1440;
+    const start = hasTime
+      ? formatTime(item.startMinutes)
+      : "Time unavailable";
 
-    const duration = Math.max(
-      0,
-      Number(item.endMinutes || 0) -
-      Number(item.startMinutes || 0)
-    );
+    const end = hasTime
+      ? formatTime(item.endMinutes)
+      : "—";
+
+    const nextDay =
+      hasTime && Number(item.endMinutes) >= 1440;
+
+    const duration = hasTime
+      ? Math.max(
+          0,
+          Number(item.endMinutes) - Number(item.startMinutes)
+        )
+      : Math.max(
+          0,
+          Number(item.sessionMinutes || item.estimatedMinutes) || 0
+        );
 
     const sessionRecord = task && item.sessionId
       ? (task.completedSessions || []).find(
@@ -4173,7 +5328,16 @@ function renderDailyTimeline() {
           <small>${activityType}</small>
 
           ${item.sessionId ? `
-            <small>Session ${item.sessionNumber || ""} · ${formatDuration(item.sessionMinutes || duration)}</small>
+            <small>
+              Session ${item.sessionNumber || ""} ·
+              ${formatDuration(item.sessionMinutes || duration)}
+            </small>
+          ` : ""}
+
+          ${item.timeUnavailable ? `
+            <small class="carry-forward-badge">
+              Completed session · Original timetable time unavailable
+            </small>
           ` : ""}
 
           ${isCarriedForward ? `
@@ -4304,7 +5468,7 @@ function renderDailyTimeline() {
 
           ${unscheduled.map(item => {
 
-            const task = (data.daily || []).find(
+            const task = dailyTasks.find(
               daily => daily.id === item.dailyObjectiveId
             );
 
@@ -4432,6 +5596,10 @@ function refreshSavedDailyPlan(plan, date) {
 
   const selectedDate = date || plan.date;
 
+  if (!selectedDate) {
+    return false;
+  }
+
   const now = new Date();
 
   const todayDate = [
@@ -4439,6 +5607,26 @@ function refreshSavedDailyPlan(plan, date) {
     String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0")
   ].join("-");
+
+  const currentMinutes =
+    now.getHours() * 60 + now.getMinutes();
+
+  const getMinutesFromTime = time => {
+
+    const parts = String(time || "07:00")
+      .split(":")
+      .map(Number);
+
+    return (parts[0] || 0) * 60 + (parts[1] || 0);
+
+  };
+
+  const dayHasStarted =
+    selectedDate < todayDate ||
+    (
+      selectedDate === todayDate &&
+      currentMinutes >= getMinutesFromTime(plan.wakeTime)
+    );
 
   const formatTime = minutes => {
 
@@ -4448,6 +5636,41 @@ function refreshSavedDailyPlan(plan, date) {
     const mins = normalized % 60;
 
     return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
+
+  };
+
+  // =====================================
+  // LIVE OBJECTIVE LOOKUP
+  // =====================================
+
+  const getDailyObjective = id => {
+
+    return (data.daily || []).find(
+      item => item.id === id
+    ) || null;
+
+  };
+
+  const isObjectiveCompleted = task => {
+
+    return !!task && (
+      task.completed === true ||
+      task.status === "completed"
+    );
+
+  };
+
+  const isSessionCompleted = (task, sessionId) => {
+
+    if (!task || !sessionId) {
+      return false;
+    }
+
+    return (task.completedSessions || []).some(session =>
+      session.sessionId === sessionId &&
+      session.completed === true
+    );
+
   };
 
   // =====================================
@@ -4462,7 +5685,7 @@ function refreshSavedDailyPlan(plan, date) {
 
     return item.completedSessions.reduce((total, session) => {
 
-      if (session.completed !== true) {
+      if (session?.completed !== true) {
         return total;
       }
 
@@ -4475,6 +5698,33 @@ function refreshSavedDailyPlan(plan, date) {
       );
 
     }, 0);
+
+  };
+
+  // =====================================
+  // IDENTIFY PRAYER OBJECTIVES
+  // =====================================
+
+  const isPrayerObjective = item => {
+
+    const goal = (data.goals || []).find(
+      goal => goal.id === item.goalId
+    );
+
+    const activity = item.activityId
+      ? (goal?.activities || []).find(
+          activity => activity.id === item.activityId
+        )
+      : null;
+
+    const title = [
+      goal?.title || "",
+      activity?.title || "",
+      item.title || ""
+    ].join(" ");
+
+    return /consistent prayer life/i.test(title);
+
   };
 
   // =====================================
@@ -4482,6 +5732,61 @@ function refreshSavedDailyPlan(plan, date) {
   // =====================================
 
   const getRemainingObjectiveMinutes = item => {
+
+    const goal = (data.goals || []).find(
+      goal => goal.id === item.goalId
+    );
+
+    const activity = item.activityId
+      ? (goal?.activities || []).find(
+          activity => activity.id === item.activityId
+        )
+      : null;
+
+    const duration = Number(
+      item.estimatedMinutes ??
+      activity?.estimatedMinutes ??
+      activity?.durationMinutes ??
+      0
+    );
+
+    if (
+      !Number.isFinite(duration) ||
+      duration <= 0 ||
+      isPrayerObjective(item)
+    ) {
+      return 0;
+    }
+
+    const target = Math.max(
+      1,
+      Number(item.target) || 1
+    );
+
+    const achieved = Math.min(
+      target,
+      Math.max(0, Number(item.achieved) || 0)
+    );
+
+    const remainingRatio = (target - achieved) / target;
+
+    const remainingBeforeSessions = Math.ceil(
+      duration * remainingRatio
+    );
+
+    return Math.max(
+      0,
+      remainingBeforeSessions -
+      getCompletedSessionMinutes(item)
+    );
+
+  };
+
+  // =====================================
+  // GET REMAINING PRAYER MINUTES
+  // =====================================
+
+  const getRemainingPrayerMinutes = item => {
 
     const goal = (data.goals || []).find(
       goal => goal.id === item.goalId
@@ -4520,14 +5825,234 @@ function refreshSavedDailyPlan(plan, date) {
       duration * remainingRatio
     );
 
-    const completedSessionMinutes =
-      getCompletedSessionMinutes(item);
-
     return Math.max(
       0,
-      remainingBeforeSessions - completedSessionMinutes
+      remainingBeforeSessions -
+      getCompletedSessionMinutes(item)
     );
+
   };
+
+  // =====================================
+  // CAPTURE EXISTING SCHEDULE EVENTS
+  // =====================================
+
+  const existingEvents = [
+    ...(plan.completedObjectiveEvents || []),
+    ...(plan.schedule || [])
+  ];
+
+  const existingEventsBySession = new Map();
+
+  existingEvents.forEach(event => {
+
+    if (!event?.sessionId) return;
+
+    const previous = existingEventsBySession.get(
+      event.sessionId
+    );
+
+    if (
+      !previous ||
+      (
+        !Number.isFinite(Number(previous.startMinutes)) &&
+        Number.isFinite(Number(event.startMinutes))
+      )
+    ) {
+
+      existingEventsBySession.set(
+        event.sessionId,
+        event
+      );
+
+    }
+
+  });
+
+  // =====================================
+  // RECOVER COMPLETED SESSION EVENTS
+  // =====================================
+
+  const completedObjectiveEvents = [];
+
+  const capturedEventKeys = new Set();
+
+  (data.daily || []).forEach(task => {
+
+    if (!task?.id || task.date > selectedDate) {
+      return;
+    }
+
+    const completedSessions = Array.isArray(task.completedSessions)
+      ? task.completedSessions
+      : [];
+
+    completedSessions.forEach((record, index) => {
+
+      if (
+        record?.completed !== true ||
+        !record.sessionId ||
+        record.date !== selectedDate
+      ) {
+        return;
+      }
+
+      const uniqueKey = `session:${record.sessionId}`;
+
+      if (capturedEventKeys.has(uniqueKey)) {
+        return;
+      }
+
+      capturedEventKeys.add(uniqueKey);
+
+      const existingEvent =
+        existingEventsBySession.get(record.sessionId);
+
+      const goal = (data.goals || []).find(
+        item => item.id === task.goalId
+      );
+
+      const activity = task.activityId
+        ? (goal?.activities || []).find(
+            item => item.id === task.activityId
+          )
+        : null;
+
+      const title =
+        existingEvent?.title ||
+        activity?.title ||
+        task.activityTitle ||
+        task.title ||
+        goal?.title ||
+        "Completed activity";
+
+      const minutes = Math.max(
+        0,
+        Number(record.minutes) || 0
+      );
+
+      const hasOriginalTime =
+        existingEvent &&
+        Number.isFinite(Number(existingEvent.startMinutes)) &&
+        Number.isFinite(Number(existingEvent.endMinutes)) &&
+        Number(existingEvent.endMinutes) >
+          Number(existingEvent.startMinutes);
+
+      completedObjectiveEvents.push({
+
+        ...(existingEvent || {}),
+
+        id: existingEvent?.id ||
+          `completed-session-${record.sessionId}`,
+
+        sessionId: record.sessionId,
+
+        sessionNumber:
+          existingEvent?.sessionNumber || index + 1,
+
+        sessionMinutes: minutes,
+
+        sessionCompleted: true,
+        completed: true,
+
+        title,
+
+        type: existingEvent?.type ||
+          (task.readingType ? "reading" : "goal-activity"),
+
+        readingType:
+          existingEvent?.readingType ||
+          task.readingType ||
+          null,
+
+        dailyObjectiveId: task.id,
+
+        goalId: task.goalId || null,
+        activityId: task.activityId || null,
+
+        originalDate: task.date,
+        carriedFromDate: task.date,
+
+        target: task.target,
+        unit: task.unit || "",
+        achieved: task.achieved || 0,
+
+        estimatedMinutes: minutes,
+
+        detail: existingEvent?.detail ||
+          `Completed session · ${minutes} minutes`,
+
+        startMinutes: hasOriginalTime
+          ? Number(existingEvent.startMinutes)
+          : undefined,
+
+        endMinutes: hasOriginalTime
+          ? Number(existingEvent.endMinutes)
+          : undefined,
+
+        startTime: hasOriginalTime
+          ? existingEvent.startTime
+          : undefined,
+
+        endTime: hasOriginalTime
+          ? existingEvent.endTime
+          : undefined,
+
+        completionDate: record.date,
+        completedAt: record.completedAt
+
+      });
+
+    });
+
+  });
+
+  // =====================================
+  // PRESERVE OBJECTIVE-LEVEL COMPLETIONS
+  // =====================================
+
+  existingEvents.forEach(event => {
+
+    if (!event?.dailyObjectiveId) {
+      return;
+    }
+
+    const task = getDailyObjective(
+      event.dailyObjectiveId
+    );
+
+    if (!task || task.date > selectedDate) {
+      return;
+    }
+
+    if (!isObjectiveCompleted(task)) {
+      return;
+    }
+
+    const uniqueKey = event.sessionId
+      ? `session:${event.sessionId}`
+      : `event:${task.id}:${event.startMinutes}:${event.endMinutes}`;
+
+    if (capturedEventKeys.has(uniqueKey)) {
+      return;
+    }
+
+    capturedEventKeys.add(uniqueKey);
+
+    completedObjectiveEvents.push({
+
+      ...event,
+
+      sessionCompleted: isSessionCompleted(
+        task,
+        event.sessionId
+      ),
+
+      completed: true
+
+    });
+
+  });
 
   // =====================================
   // REBUILD FROM ORIGINAL TIMETABLE
@@ -4541,36 +6066,81 @@ function refreshSavedDailyPlan(plan, date) {
 
     schedule: plan.baseSchedule.map(item => ({ ...item })),
 
-    unscheduledActivities: []
+    unscheduledActivities: [],
+
+    completedObjectiveEvents
 
   };
 
   // =====================================
-  // RECALCULATE WAKE TIME
+  // PLANNING SETTINGS
   // =====================================
 
   if (refreshedPlan.planningSettings) {
 
     const settings = refreshedPlan.planningSettings;
 
-    const bedtime = Number(settings.bedtimeMinutes ?? 1260);
-
-    const latestWakeTime = Number(
-      settings.latestWakeTimeMinutes ?? 420
+    const bedtime = Number(
+      settings.bedtimeMinutes ?? 1260
     );
 
-    const earliestWakeTime = Number(
-      settings.earliestWakeTimeMinutes ?? 300
+    const latestWakeTime = 7 * 60;
+
+    const minimumSleepMinutes = Math.max(
+      480,
+      Number(settings.minimumSleepMinutes) || 480
     );
 
-    const minimumSleepMinutes = Number(
-      settings.minimumSleepMinutes ?? 480
+    // Never allow a wake time earlier than 05:00.
+    const earliestAllowedBySleep = Math.max(
+      5 * 60,
+      bedtime - (1440 - minimumSleepMinutes)
     );
 
-    const isWorkday = refreshedPlan.dayType === "workday";
+    const isWorkday =
+      refreshedPlan.dayType === "workday";
 
     // =====================================
-    // COUNT ONLY ELIGIBLE OBJECTIVES
+    // FIXED OBJECTIVE IDENTIFICATION
+    // =====================================
+
+    const fixedObjectiveIds = new Set(
+      Array.isArray(refreshedPlan.fixedObjectiveIds)
+        ? refreshedPlan.fixedObjectiveIds
+        : []
+    );
+
+    const baseFixedObjectiveIds = new Set();
+
+    refreshedPlan.baseSchedule.forEach(item => {
+
+      if (
+        item.type === "daily-objective" &&
+        item.dailyObjectiveId
+      ) {
+        baseFixedObjectiveIds.add(item.dailyObjectiveId);
+      }
+
+    });
+
+    Array.from(fixedObjectiveIds).forEach(id => {
+
+      if (!baseFixedObjectiveIds.has(id)) {
+        fixedObjectiveIds.delete(id);
+      }
+
+    });
+
+    baseFixedObjectiveIds.forEach(id => {
+      fixedObjectiveIds.add(id);
+    });
+
+    refreshedPlan.fixedObjectiveIds = [
+      ...fixedObjectiveIds
+    ];
+
+    // =====================================
+    // IDENTIFY ELIGIBLE OBJECTIVES
     // =====================================
 
     const eligibleObjectives = (data.daily || []).filter(item => {
@@ -4583,17 +6153,7 @@ function refreshSavedDailyPlan(plan, date) {
         return false;
       }
 
-      if (
-        selectedDate > todayDate &&
-        item.date >= todayDate
-      ) {
-        return false;
-      }
-
-      if (
-        item.completed === true ||
-        item.status === "completed"
-      ) {
+      if (isObjectiveCompleted(item)) {
         return false;
       }
 
@@ -4622,6 +6182,154 @@ function refreshSavedDailyPlan(plan, date) {
     });
 
     // =====================================
+    // CALCULATE REQUIRED FLEXIBLE TIME
+    // =====================================
+
+    const flexibleObjectives = eligibleObjectives.filter(item =>
+      !fixedObjectiveIds.has(item.id) &&
+      !isPrayerObjective(item)
+    );
+
+    const requiredGoalMinutes = flexibleObjectives.reduce(
+      (total, item) =>
+        total + getRemainingObjectiveMinutes(item),
+      0
+    );
+
+    // Prayer is scheduled separately by the scheduler.
+    // Nevertheless, its remaining duration must be reserved
+    // when calculating how much additional morning time is needed.
+
+    const prayerObjectives = eligibleObjectives.filter(item =>
+      isPrayerObjective(item)
+    );
+
+    const requiredPrayerMinutes = prayerObjectives.reduce(
+      (total, item) =>
+        total + getRemainingPrayerMinutes(item),
+      0
+    );
+
+    // =====================================
+    // IDENTIFY ELIGIBLE TIME WINDOWS
+    // =====================================
+
+    const integrateBreaks =
+      settings.integrateGoalsInBreaks === true ||
+      refreshedPlan.integrateGoalsInBreaks === true;
+
+    const getEligibleWindows = schedule => {
+
+      return schedule.filter(item => {
+
+        if (item.type === "personal") {
+          return true;
+        }
+
+        return (
+          item.type === "break" &&
+          item.flexible === true &&
+          integrateBreaks
+        );
+
+      });
+
+    };
+
+    // =====================================
+    // CALCULATE ACTUAL FREE TIME
+    // =====================================
+
+    const calculateAvailableMinutes = schedule => {
+
+      const eligibleWindows = getEligibleWindows(schedule);
+
+      const occupiedSlots = schedule
+        .filter(item => !eligibleWindows.includes(item))
+        .map(item => ({
+          start: Number(item.startMinutes),
+          end: Number(item.endMinutes)
+        }))
+        .filter(slot =>
+          Number.isFinite(slot.start) &&
+          Number.isFinite(slot.end) &&
+          slot.end > slot.start
+        );
+
+      let totalAvailable = 0;
+
+      eligibleWindows.forEach(window => {
+
+        const start = Number(window.startMinutes);
+        const end = Number(window.endMinutes);
+
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          end <= start
+        ) {
+          return;
+        }
+
+        const overlapping = occupiedSlots
+          .filter(slot =>
+            slot.start < end &&
+            slot.end > start
+          )
+          .sort((a, b) => a.start - b.start);
+
+        let cursor = start;
+
+        overlapping.forEach(slot => {
+
+          const busyStart = Math.max(start, slot.start);
+          const busyEnd = Math.min(end, slot.end);
+
+          if (busyStart > cursor) {
+            totalAvailable += busyStart - cursor;
+          }
+
+          cursor = Math.max(cursor, busyEnd);
+
+        });
+
+        if (cursor < end) {
+          totalAvailable += end - cursor;
+        }
+
+      });
+
+      return totalAvailable;
+
+    };
+
+    // =====================================
+    // UPDATE SLEEP BLOCK
+    // =====================================
+
+    const updateSleepBlock = wakeTime => {
+
+      refreshedPlan.schedule.forEach(item => {
+
+        if (item.type === "sleep") {
+
+          item.endMinutes = wakeTime + 1440;
+          item.endTime = formatTime(wakeTime);
+
+        }
+
+      });
+
+    };
+
+    // =====================================
+    // CALCULATE REQUIRED ADDITIONAL TIME
+    // =====================================
+
+    const requiredTotalMinutes =
+      requiredGoalMinutes + requiredPrayerMinutes;
+
+    // =====================================
     // WORKDAY WAKE-TIME CALCULATION
     // =====================================
 
@@ -4631,89 +6339,42 @@ function refreshSavedDailyPlan(plan, date) {
         settings.preparationStartMinutes
       );
 
-      const commuteHomeEnd = Number(
-        settings.commuteHomeEndMinutes
-      );
-
-      const requiredGoalMinutes = eligibleObjectives.reduce(
-        (total, item) => {
-
-          return total + getRemainingObjectiveMinutes(item);
-
-        },
-        0
-      );
-
-      // Wake no later than the first morning commitment.
-
       const normalWakeTime = Number.isFinite(preparationStart)
         ? Math.min(latestWakeTime, preparationStart)
         : latestWakeTime;
 
-      const morningAvailable = Number.isFinite(preparationStart)
-        ? Math.max(0, preparationStart - normalWakeTime)
-        : 0;
+      const morningPersonalWindow =
+        refreshedPlan.schedule.find(item =>
 
-      const eveningAvailable = Number.isFinite(commuteHomeEnd)
-        ? Math.max(0, bedtime - commuteHomeEnd)
-        : 0;
+          item.type === "personal" &&
+          Number.isFinite(Number(item.startMinutes)) &&
+          Number.isFinite(Number(item.endMinutes)) &&
+          Number(item.endMinutes) === preparationStart &&
+          Number(item.startMinutes) <= latestWakeTime
 
-      const flexibleBreakMinutes =
+        );
 
-        settings.integrateGoalsInBreaks === true ||
-        refreshedPlan.integrateGoalsInBreaks === true
+      if (morningPersonalWindow) {
 
-          ? refreshedPlan.baseSchedule
+        morningPersonalWindow.startMinutes = normalWakeTime;
+        morningPersonalWindow.startTime = formatTime(normalWakeTime);
 
-              .filter(item =>
-                item.type === "break" &&
-                item.flexible === true
-              )
+      }
 
-              .reduce((total, item) => {
-
-                const start = Number(item.startMinutes);
-                const end = Number(item.endMinutes);
-
-                if (
-                  !Number.isFinite(start) ||
-                  !Number.isFinite(end)
-                ) {
-                  return total;
-                }
-
-                return total + Math.max(0, end - start);
-
-              }, 0)
-
-          : 0;
-
-      const availableAtLatestWake =
-        morningAvailable +
-        eveningAvailable +
-        flexibleBreakMinutes;
-
-      const additionalMorningTime = Math.max(
-        0,
-        requiredGoalMinutes - availableAtLatestWake
+      const availableTime = calculateAvailableMinutes(
+        refreshedPlan.schedule
       );
 
-      // Calculate wake time from the actual first commitment.
+      const additionalMorningTime = morningPersonalWindow
+        ? Math.max(
+            0,
+            requiredTotalMinutes - availableTime
+          )
+        : 0;
 
-      let wakeTime = Math.max(
-        earliestWakeTime,
-        normalWakeTime - additionalMorningTime
-      );
-
-      // Protect the minimum eight hours of sleep.
-
-      const earliestAllowedBySleep =
-        bedtime - (1440 - minimumSleepMinutes);
-
-      wakeTime = Math.max(
-        wakeTime,
+      const wakeTime = Math.max(
         earliestAllowedBySleep,
-        earliestWakeTime
+        normalWakeTime - additionalMorningTime
       );
 
       refreshedPlan.wakeTime = formatTime(wakeTime);
@@ -4721,31 +6382,14 @@ function refreshSavedDailyPlan(plan, date) {
       refreshedPlan.sleepHours =
         (wakeTime + 1440 - bedtime) / 60;
 
-      // UPDATE SLEEP AND MORNING PERSONAL TIME
+      if (morningPersonalWindow) {
 
-      refreshedPlan.schedule.forEach(item => {
+        morningPersonalWindow.startMinutes = wakeTime;
+        morningPersonalWindow.startTime = formatTime(wakeTime);
 
-        if (item.type === "sleep") {
+      }
 
-          item.endMinutes = wakeTime + 1440;
-          item.endTime = formatTime(wakeTime);
-
-        }
-
-        if (
-          item.type === "personal" &&
-          Number.isFinite(preparationStart) &&
-          Number(item.endMinutes) === preparationStart &&
-          Number.isFinite(Number(item.startMinutes)) &&
-          Number(item.startMinutes) <= latestWakeTime
-        ) {
-
-          item.startMinutes = wakeTime;
-          item.startTime = formatTime(wakeTime);
-
-        }
-
-      });
+      updateSleepBlock(wakeTime);
 
     }
 
@@ -4755,103 +6399,74 @@ function refreshSavedDailyPlan(plan, date) {
 
     else {
 
-      // Fixed appointments and manual activities
-      // consume time that cannot be used for objectives.
+      const fixedActivities = refreshedPlan.baseSchedule.filter(item => {
 
-      const fixedMinutes = refreshedPlan.baseSchedule.reduce(
-        (total, item) => {
+        const isFixed =
+          item.type === "other-activity" ||
+          (
+            item.type === "daily-objective" &&
+            item.dailyObjectiveId
+          ) ||
+          item.flexible === false;
 
-          const isFixed =
-            item.type === "other-activity" ||
-            (
-              item.type === "daily-objective" &&
-              item.dailyObjectiveId
-            ) ||
-            item.flexible === false;
+        const start = Number(item.startMinutes);
+        const end = Number(item.endMinutes);
 
-          if (!isFixed) {
-            return total;
-          }
+        return (
+          isFixed &&
+          Number.isFinite(start) &&
+          Number.isFinite(end) &&
+          end > start &&
+          start < bedtime
+        );
 
-          const start = Number(item.startMinutes);
-          const end = Number(item.endMinutes);
+      });
 
-          if (
-            !Number.isFinite(start) ||
-            !Number.isFinite(end) ||
-            end <= start
-          ) {
-            return total;
-          }
+      const firstFixedStart = fixedActivities.length
 
-          const overlapStart = Math.max(
-            start,
-            latestWakeTime
-          );
+        ? Math.min(
+            ...fixedActivities.map(item =>
+              Number(item.startMinutes)
+            )
+          )
 
-          const overlapEnd = Math.min(
-            end,
-            bedtime
-          );
+        : latestWakeTime;
 
-          return total + Math.max(
+      const normalWakeTime = Math.min(
+        latestWakeTime,
+        firstFixedStart
+      );
+
+      const morningPersonalWindow =
+        refreshedPlan.schedule.find(item =>
+
+          item.type === "personal" &&
+          Number(item.endMinutes) === firstFixedStart &&
+          Number(item.startMinutes) <= latestWakeTime
+
+        );
+
+      if (morningPersonalWindow) {
+
+        morningPersonalWindow.startMinutes = normalWakeTime;
+        morningPersonalWindow.startTime = formatTime(normalWakeTime);
+
+      }
+
+      const availableTime = calculateAvailableMinutes(
+        refreshedPlan.schedule
+      );
+
+      const additionalMorningTime = morningPersonalWindow
+        ? Math.max(
             0,
-            overlapEnd - overlapStart
-          );
+            requiredTotalMinutes - availableTime
+          )
+        : 0;
 
-        },
-        0
-      );
-
-      // Fixed-time objectives already have their own
-      // timetable slots. Do not count them as flexible work.
-
-      const fixedObjectiveIds = new Set(
-        Array.isArray(refreshedPlan.fixedObjectiveIds)
-          ? refreshedPlan.fixedObjectiveIds
-          : []
-      );
-
-      const flexibleObjectives = eligibleObjectives.filter(
-        item => !fixedObjectiveIds.has(item.id)
-      );
-
-      const requiredGoalMinutes = flexibleObjectives.reduce(
-        (total, item) => {
-
-          return total + getRemainingObjectiveMinutes(item);
-
-        },
-        0
-      );
-
-      // Available time between the latest wake time
-      // and bedtime, excluding fixed commitments.
-
-      const availableAtLatestWake = Math.max(
-        0,
-        bedtime - latestWakeTime - fixedMinutes
-      );
-
-      const additionalMorningTime = Math.max(
-        0,
-        requiredGoalMinutes - availableAtLatestWake
-      );
-
-      let wakeTime = Math.max(
-        earliestWakeTime,
-        latestWakeTime - additionalMorningTime
-      );
-
-      // Protect the minimum eight-hour sleep period.
-
-      const earliestAllowedBySleep =
-        bedtime - (1440 - minimumSleepMinutes);
-
-      wakeTime = Math.max(
-        wakeTime,
+      const wakeTime = Math.max(
         earliestAllowedBySleep,
-        earliestWakeTime
+        normalWakeTime - additionalMorningTime
       );
 
       refreshedPlan.wakeTime = formatTime(wakeTime);
@@ -4859,40 +6474,137 @@ function refreshSavedDailyPlan(plan, date) {
       refreshedPlan.sleepHours =
         (wakeTime + 1440 - bedtime) / 60;
 
-      // UPDATE SLEEP BLOCK
+      if (morningPersonalWindow) {
 
-      refreshedPlan.schedule.forEach(item => {
+        morningPersonalWindow.startMinutes = wakeTime;
+        morningPersonalWindow.startTime = formatTime(wakeTime);
 
-        if (item.type === "sleep") {
+      }
 
-          item.endMinutes = wakeTime + 1440;
-          item.endTime = formatTime(wakeTime);
-
-        }
-
-        // UPDATE THE MAIN PERSONAL-TIME BLOCK
-
-        if (
-          item.type === "personal" &&
-          Number(item.endMinutes) === bedtime
-        ) {
-
-          item.startMinutes = wakeTime;
-          item.startTime = formatTime(wakeTime);
-
-        }
-
-      });
+      updateSleepBlock(wakeTime);
 
     }
 
   }
 
   // =====================================
+  // RESTORE COMPLETED ENTRIES
+  // =====================================
+
+  const restoreCompletedEntries = () => {
+
+    completedObjectiveEvents.forEach(scheduledItem => {
+
+      const task = getDailyObjective(
+        scheduledItem.dailyObjectiveId
+      );
+
+      if (!task || task.date > selectedDate) {
+        return;
+      }
+
+      const objectiveCompleted =
+        isObjectiveCompleted(task);
+
+      const sessionCompleted =
+        isSessionCompleted(task, scheduledItem.sessionId);
+
+      if (!objectiveCompleted && !sessionCompleted) {
+        return;
+      }
+
+      const alreadyExists = refreshedPlan.schedule.some(item => {
+
+        if (
+          scheduledItem.sessionId &&
+          item.sessionId === scheduledItem.sessionId
+        ) {
+          return true;
+        }
+
+        return (
+          !scheduledItem.sessionId &&
+          item.dailyObjectiveId === scheduledItem.dailyObjectiveId &&
+          Number(item.startMinutes) === Number(scheduledItem.startMinutes) &&
+          Number(item.endMinutes) === Number(scheduledItem.endMinutes)
+        );
+
+      });
+
+      if (!alreadyExists) {
+
+        refreshedPlan.schedule.push({
+
+          ...scheduledItem,
+
+          sessionCompleted:
+            sessionCompleted ||
+            scheduledItem.sessionCompleted === true,
+
+          completed: true
+
+        });
+
+      }
+
+    });
+
+  };
+
+  // Restore completed sessions before scheduling.
+  restoreCompletedEntries();
+
+  // =====================================
   // REBUILD GOAL SESSIONS
   // =====================================
 
   scheduleDailyGoalActivities(refreshedPlan);
+
+  // =====================================
+  // RESTORE COMPLETED ENTRIES AGAIN
+  // =====================================
+
+  restoreCompletedEntries();
+
+  // =====================================
+  // FINAL LIVE COMPLETION VALIDATION
+  // =====================================
+
+  refreshedPlan.completedObjectiveEvents =
+    completedObjectiveEvents.filter(event => {
+
+      const task = getDailyObjective(
+        event.dailyObjectiveId
+      );
+
+      if (!task) return false;
+
+      return (
+        isObjectiveCompleted(task) ||
+        isSessionCompleted(task, event.sessionId)
+      );
+
+    });
+
+  // =====================================
+  // FINAL TIMETABLE SORT
+  // =====================================
+
+  refreshedPlan.schedule.sort((a, b) => {
+
+    const aHasTime =
+      Number.isFinite(Number(a.startMinutes));
+
+    const bHasTime =
+      Number.isFinite(Number(b.startMinutes));
+
+    if (!aHasTime && !bHasTime) return 0;
+    if (!aHasTime) return 1;
+    if (!bHasTime) return -1;
+
+    return Number(a.startMinutes) - Number(b.startMinutes);
+
+  });
 
   // =====================================
   // SAVE REFRESHED PLAN
@@ -4909,7 +6621,6 @@ function refreshSavedDailyPlan(plan, date) {
   return true;
 
 }
-
 
 
 function updateDailySelectedDate(date) {
@@ -7055,7 +8766,12 @@ function initializeDailyPlanning() {
   if (otherDayPanel) otherDayPanel.hidden = true;
   if (generateSection) generateSection.hidden = true;
 
+  // =====================================
+  // TIME HELPERS
+  // =====================================
+
   const getMinutes = id => {
+
     const value = $(id)?.value;
 
     if (!value || !value.includes(":")) return null;
@@ -7075,17 +8791,24 @@ function initializeDailyPlanning() {
   };
 
   const formatTime = minutes => {
+
     const normalized = ((minutes % 1440) + 1440) % 1440;
+
     const hours = Math.floor(normalized / 60);
     const mins = normalized % 60;
 
     return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`;
   };
 
+  // =====================================
+  // OBJECTIVE HELPERS
+  // =====================================
+
   const isUnfinished = item =>
     Number(item.achieved || 0) < Number(item.target || 1);
 
   const getObjectiveTitle = item => {
+
     const goal = (data.goals || []).find(
       goal => goal.id === item.goalId
     );
@@ -7096,10 +8819,33 @@ function initializeDailyPlanning() {
         )
       : null;
 
-    return activity?.title || item.title || goal?.title || "Untitled objective";
+    return activity?.title ||
+      item.title ||
+      goal?.title ||
+      "Untitled objective";
+  };
+
+  const isPrayerObjective = item => {
+
+    const goal = (data.goals || []).find(
+      goal => goal.id === item.goalId
+    );
+
+    const activity = item.activityId
+      ? (goal?.activities || []).find(
+          activity => activity.id === item.activityId
+        )
+      : null;
+
+    return /consistent prayer life/i.test([
+      goal?.title || "",
+      activity?.title || "",
+      item.title || ""
+    ].join(" "));
   };
 
   const getRemainingMinutes = item => {
+
     const goal = (data.goals || []).find(
       goal => goal.id === item.goalId
     );
@@ -7119,16 +8865,107 @@ function initializeDailyPlanning() {
 
     if (!Number.isFinite(duration) || duration <= 0) return 0;
 
-    const target = Math.max(1, Number(item.target) || 1);
+    const target = Math.max(
+      1,
+      Number(item.target) || 1
+    );
 
     const achieved = Math.min(
       target,
       Math.max(0, Number(item.achieved) || 0)
     );
 
-    return Math.ceil(duration * ((target - achieved) / target));
+    const objectiveRemaining = Math.ceil(
+      duration * ((target - achieved) / target)
+    );
+
+    const completedSessionMinutes = (
+      item.completedSessions || []
+    ).reduce((total, session) => {
+
+      if (session?.completed !== true) return total;
+
+      return total + Math.max(
+        0,
+        Number(session.minutes) || 0
+      );
+
+    }, 0);
+
+    return Math.max(
+      0,
+      objectiveRemaining - completedSessionMinutes
+    );
   };
 
+  const getEligibleObjectives = selectedDate => {
+
+    const todayDate = getTodayLocalDate();
+
+    return (data.daily || []).filter(item => {
+
+      if (!item?.id || !item.date) return false;
+
+      if (item.date > selectedDate) return false;
+
+      if (
+        item.date !== selectedDate &&
+        item.date >= todayDate
+      ) return false;
+
+      if (!isUnfinished(item)) return false;
+
+      return getRemainingMinutes(item) > 0;
+    });
+  };
+
+  const getOrdinaryObjectives = objectives =>
+    objectives.filter(item => !isPrayerObjective(item));
+
+  const getPrayerWorkload = objectives => {
+
+    const prayerObjectives = objectives.filter(
+      isPrayerObjective
+    );
+
+    const totalMinutes = prayerObjectives.reduce(
+      (total, item) =>
+        total + getRemainingMinutes(item),
+      0
+    );
+
+    const morningMinutes = prayerObjectives.reduce(
+      (total, item) =>
+        total + Math.ceil(getRemainingMinutes(item) * 0.70),
+      0
+    );
+
+    const eveningMinutes =
+      totalMinutes - morningMinutes;
+
+    return {
+      totalMinutes,
+      morningMinutes,
+      eveningMinutes
+    };
+  };
+// =====================================
+// OTHER DAY PREPARATION INPUT
+// =====================================
+
+const getOtherDayPreparationMinutes = () => {
+
+  const input = document.getElementById("otherMorningPreparationMinutes");
+
+  if (!input) {
+    console.error("Other Day morning preparation input was not found.");
+    return 0;
+  }
+
+  const value = Number(input.value);
+
+  return Number.isFinite(value) && value >= 0 ? value : NaN;
+};
   // =====================================
   // OTHER DAY: ACTIVITY BUILDER
   // =====================================
@@ -7142,6 +8979,7 @@ function initializeDailyPlanning() {
     otherActivityCounter++;
 
     const row = document.createElement("div");
+
     row.className = "other-day-activity-row";
     row.dataset.activityRow = String(otherActivityCounter);
 
@@ -7175,12 +9013,20 @@ function initializeDailyPlanning() {
 
           <div class="form-group">
             <label>Start time</label>
-            <input type="time" data-other-activity-start required>
+            <input
+              type="time"
+              data-other-activity-start
+              required
+            >
           </div>
 
           <div class="form-group">
             <label>End time</label>
-            <input type="time" data-other-activity-end required>
+            <input
+              type="time"
+              data-other-activity-end
+              required
+            >
           </div>
 
         </div>
@@ -7356,12 +9202,60 @@ function initializeDailyPlanning() {
       const selectedDate =
         $("dailyPlanDate")?.value || getTodayLocalDate();
 
-      const todayDate = getTodayLocalDate();
-
       if (!selectedDate) {
         alert("Please select a valid planning date.");
         return;
       }
+
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ||
+        Number.isNaN(new Date(`${selectedDate}T00:00:00`).getTime())
+      ) {
+        alert("Please select a valid planning date.");
+        return;
+      }
+
+      // =====================================
+      // SHARED SLEEP SETTINGS
+      // =====================================
+
+      const bedtime = 21 * 60;
+
+      const latestWakeTime = 7 * 60;
+
+      const minimumSleepMinutes = 8 * 60;
+
+      const earliestWakeAllowedBySleep =
+        bedtime - (1440 - minimumSleepMinutes);
+
+      const calculateWakeTime = ({
+        normalWakeTime,
+        requiredMinutes,
+        availableMinutes,
+        morningPrayerMinutes = 0
+      }) => {
+
+        const workloadDeficit = Math.max(
+          0,
+          requiredMinutes - availableMinutes
+        );
+
+        const prayerDeficit = Math.max(
+          0,
+          morningPrayerMinutes -
+          Math.max(0, normalWakeTime - earliestWakeAllowedBySleep)
+        );
+
+        const additionalMorningTime = Math.max(
+          workloadDeficit,
+          prayerDeficit
+        );
+
+        return Math.max(
+          earliestWakeAllowedBySleep,
+          normalWakeTime - additionalMorningTime
+        );
+      };
 
       // =====================================
       // OTHER DAY PLAN
@@ -7374,10 +9268,19 @@ function initializeDailyPlanning() {
           return;
         }
 
-        const bedtime = 21 * 60;
-        const latestWakeTime = 7 * 60;
-        const earliestWakeTime = 5 * 60;
-        const minimumSleepMinutes = 8 * 60;
+        // -------------------------------------
+        // READ MORNING PREPARATION
+        // -------------------------------------
+
+        const preparation = getOtherDayPreparationMinutes();
+
+        if (
+          !Number.isFinite(preparation) ||
+          preparation < 0
+        ) {
+          alert("Please enter a valid morning preparation duration.");
+          return;
+        }
 
         const rows = Array.from(
           activityList.querySelectorAll("[data-activity-row]")
@@ -7412,8 +9315,11 @@ function initializeDailyPlanning() {
             return;
           }
 
-          const [startHours, startMins] = startValue.split(":").map(Number);
-          const [endHours, endMins] = endValue.split(":").map(Number);
+          const [startHours, startMins] =
+            startValue.split(":").map(Number);
+
+          const [endHours, endMins] =
+            endValue.split(":").map(Number);
 
           const startMinutes = startHours * 60 + startMins;
           const endMinutes = endHours * 60 + endMins;
@@ -7430,26 +9336,33 @@ function initializeDailyPlanning() {
           }
 
           if (
-            startMinutes < earliestWakeTime ||
+            startMinutes < earliestWakeAllowedBySleep ||
             endMinutes > bedtime
           ) {
             alert(
-              `Activity ${index + 1} must fall between 5:00 AM and 9:00 PM so ASCEND can protect your sleep schedule.`
+              `Activity ${index + 1} must fall between ${formatTime(earliestWakeAllowedBySleep)} and 9:00 PM so ASCEND can protect your minimum sleep requirement.`
             );
             return;
           }
 
           manualActivities.push({
+
             id: crypto.randomUUID(),
+
             title,
             detail: details,
+
             startTime: startValue,
             endTime: endValue,
+
             startMinutes,
             endMinutes,
+
             type: "other-activity",
+
             flexible: false,
             source: "manual"
+
           });
         }
 
@@ -7457,15 +9370,10 @@ function initializeDailyPlanning() {
         // GET ELIGIBLE DAILY OBJECTIVES
         // -------------------------------------
 
-        const existingDailyObjectives = (data.daily || [])
-          .filter(item =>
-            item.date <= selectedDate &&
-            (item.date === selectedDate || item.date < todayDate) &&
-            isUnfinished(item)
-          );
+        const existingDailyObjectives =
+          getEligibleObjectives(selectedDate);
 
         const timedDailyActivities = [];
-        const unscheduledActivities = [];
 
         existingDailyObjectives.forEach(item => {
 
@@ -7477,93 +9385,63 @@ function initializeDailyPlanning() {
             typeof item.endTime === "string" &&
             item.endTime.trim() !== "";
 
-          let startMinutes = null;
-          let endMinutes = null;
+          if (!hasStartTime || !hasEndTime) return;
 
-          if (hasStartTime && hasEndTime) {
+          const [startHours, startMins] =
+            item.startTime.split(":").map(Number);
 
-            const [startHours, startMins] =
-              item.startTime.split(":").map(Number);
+          const [endHours, endMins] =
+            item.endTime.split(":").map(Number);
 
-            const [endHours, endMins] =
-              item.endTime.split(":").map(Number);
-
-            startMinutes = startHours * 60 + startMins;
-            endMinutes = endHours * 60 + endMins;
-          }
+          const startMinutes = startHours * 60 + startMins;
+          const endMinutes = endHours * 60 + endMins;
 
           const validTime =
             Number.isFinite(startMinutes) &&
             Number.isFinite(endMinutes) &&
             startMinutes < endMinutes;
 
-          if (validTime) {
+          if (!validTime) return;
 
-            if (
-              startMinutes < earliestWakeTime ||
-              endMinutes > bedtime
-            ) {
-              unscheduledActivities.push({
-                id: `unscheduled-${item.id}`,
-                title: getObjectiveTitle(item),
-                type: "daily-objective",
-                goalId: item.goalId || null,
-                activityId: item.activityId || null,
-                dailyObjectiveId: item.id,
-                target: item.target,
-                unit: item.unit || "",
-                achieved: item.achieved || 0,
-                estimatedMinutes: getRemainingMinutes(item),
-                originalDate: item.date,
-                reason:
-                  "Its fixed time falls outside the permitted waking hours of 5:00 AM to 9:00 PM."
-              });
+          if (
+            startMinutes < earliestWakeAllowedBySleep ||
+            endMinutes > bedtime
+          ) return;
 
-              return;
-            }
+          timedDailyActivities.push({
 
-            timedDailyActivities.push({
-              id: `daily-${item.id}`,
-              dailyObjectiveId: item.id,
-              goalId: item.goalId || null,
-              activityId: item.activityId || null,
-              monthlyId: item.monthlyId || null,
-              title: getObjectiveTitle(item),
-              target: item.target,
-              achieved: item.achieved || 0,
-              unit: item.unit || "",
-              startTime: item.startTime,
-              endTime: item.endTime,
-              startMinutes,
-              endMinutes,
-              type: "daily-objective",
-              source: "ascend",
-              originalRecord: item
-            });
+            id: `daily-${item.id}`,
 
-          } else {
+            dailyObjectiveId: item.id,
 
-            unscheduledActivities.push({
-              id: `unscheduled-${item.id}`,
-              title: getObjectiveTitle(item),
-              type: "daily-objective",
-              goalId: item.goalId || null,
-              activityId: item.activityId || null,
-              dailyObjectiveId: item.id,
-              target: item.target,
-              unit: item.unit || "",
-              achieved: item.achieved || 0,
-              estimatedMinutes: getRemainingMinutes(item),
-              originalDate: item.date,
-              reason: item.date < selectedDate
-                ? "Carried forward from an earlier date. No time has been allocated yet."
-                : "No valid start and end time has been allocated."
-            });
-          }
+            goalId: item.goalId || null,
+            activityId: item.activityId || null,
+            monthlyId: item.monthlyId || null,
+
+            title: getObjectiveTitle(item),
+
+            target: item.target,
+            achieved: item.achieved || 0,
+            unit: item.unit || "",
+
+            startTime: item.startTime,
+            endTime: item.endTime,
+
+            startMinutes,
+            endMinutes,
+
+            type: "daily-objective",
+
+            source: "ascend",
+
+            originalRecord: item
+
+          });
+
         });
 
         // -------------------------------------
-        // COMBINE ALL FIXED COMMITMENTS
+        // COMBINE FIXED COMMITMENTS
         // -------------------------------------
 
         const fixedActivities = [
@@ -7581,16 +9459,18 @@ function initializeDailyPlanning() {
           const current = fixedActivities[index];
 
           if (current.startMinutes < previous.endMinutes) {
+
             alert(
               `"${previous.title}" overlaps with "${current.title}". Please adjust the times before generating your timetable.`
             );
+
             return;
           }
         }
 
         if (
           !fixedActivities.length &&
-          !unscheduledActivities.length
+          !existingDailyObjectives.length
         ) {
           alert(
             "Add at least one activity or create a Daily Objective for this date."
@@ -7599,17 +9479,37 @@ function initializeDailyPlanning() {
         }
 
         // -------------------------------------
-        // CALCULATE REQUIRED FLEXIBLE TIME
+        // CALCULATE REMAINING WORKLOAD
         // -------------------------------------
 
-        const requiredGoalMinutes = unscheduledActivities.reduce(
+        const fixedObjectiveIds = new Set(
+          timedDailyActivities.map(
+            item => item.dailyObjectiveId
+          )
+        );
+
+        const flexibleObjectives = existingDailyObjectives.filter(
+          item => !fixedObjectiveIds.has(item.id)
+        );
+
+        const ordinaryObjectives =
+          getOrdinaryObjectives(flexibleObjectives);
+
+        const prayerWorkload =
+          getPrayerWorkload(flexibleObjectives);
+
+        const ordinaryMinutes = ordinaryObjectives.reduce(
           (total, item) =>
-            total + Math.max(0, Number(item.estimatedMinutes) || 0),
+            total + getRemainingMinutes(item),
           0
         );
 
-        // If a fixed activity starts before 7 AM,
-        // wake up early enough to accommodate it.
+        const requiredGoalMinutes =
+          ordinaryMinutes + prayerWorkload.totalMinutes;
+
+        // -------------------------------------
+        // CALCULATE AVAILABLE TIME
+        // -------------------------------------
 
         const earliestFixedStart = fixedActivities.length
           ? Math.min(
@@ -7617,16 +9517,19 @@ function initializeDailyPlanning() {
             )
           : latestWakeTime;
 
+        // Reserve morning prayer AND preparation
+        // before the first fixed commitment.
+
+        const morningReservedMinutes =
+          prayerWorkload.morningMinutes + preparation;
+
         const normalWakeTime = Math.min(
           latestWakeTime,
-          earliestFixedStart
+          earliestFixedStart - morningReservedMinutes
         );
 
-        // Calculate how much time is already occupied
-        // by fixed commitments after the normal wake time.
-
-        const occupiedMinutesAtNormalWake = fixedActivities.reduce(
-          (total, item) => {
+        const occupiedMinutesAtNormalWake =
+          fixedActivities.reduce((total, item) => {
 
             const overlapStart = Math.max(
               normalWakeTime,
@@ -7642,44 +9545,70 @@ function initializeDailyPlanning() {
               0,
               overlapEnd - overlapStart
             );
-          },
-          0
-        );
+
+          }, 0);
+
+        // Preparation is not available for objectives.
 
         const availableAtNormalWake = Math.max(
           0,
           bedtime -
           normalWakeTime -
-          occupiedMinutesAtNormalWake
+          occupiedMinutesAtNormalWake -
+          preparation
         );
 
-        // Wake earlier when more time is required.
+        const wakeTime = calculateWakeTime({
 
-        const additionalMorningTime = Math.max(
-          0,
-          requiredGoalMinutes - availableAtNormalWake
-        );
+          normalWakeTime,
 
-        let wakeTime = Math.max(
-          earliestWakeTime,
-          normalWakeTime - additionalMorningTime
-        );
+          requiredMinutes: requiredGoalMinutes,
 
-        // Protect the minimum eight hours of sleep.
+          availableMinutes: availableAtNormalWake,
 
-        const earliestWakeAllowedBySleep =
-          bedtime - (1440 - minimumSleepMinutes);
+          morningPrayerMinutes: prayerWorkload.morningMinutes
 
-        wakeTime = Math.max(
-          wakeTime,
-          earliestWakeAllowedBySleep,
-          earliestWakeTime
-        );
+        });
 
-        if (wakeTime > earliestFixedStart) {
+        const preparationStart =
+          wakeTime + prayerWorkload.morningMinutes;
+
+        const preparationEnd =
+          preparationStart + preparation;
+
+        if (
+          wakeTime < earliestWakeAllowedBySleep ||
+          preparationEnd > earliestFixedStart
+        ) {
+
+          console.error("ASCEND Other Day wake calculation:", {
+
+            requiredGoalMinutes,
+
+            ordinaryMinutes,
+
+            prayerWorkload,
+
+            preparation,
+
+            earliestFixedStart,
+
+            normalWakeTime,
+
+            wakeTime,
+
+            preparationStart,
+
+            preparationEnd,
+
+            availableAtNormalWake
+
+          });
+
           alert(
-            "ASCEND could not create enough time before your first fixed activity. Please check your activity times."
+            "Your fixed activities, morning prayer and preparation cannot fit while protecting the minimum eight hours of sleep. Please adjust your commitments."
           );
+
           return;
         }
 
@@ -7703,14 +9632,20 @@ function initializeDailyPlanning() {
           if (end <= start) return;
 
           schedule.push({
+
             id: crypto.randomUUID(),
+
             title,
+
             startTime: formatTime(start),
             endTime: formatTime(end),
+
             startMinutes: start,
             endMinutes: end,
+
             type,
             flexible
+
           });
         };
 
@@ -7721,39 +9656,67 @@ function initializeDailyPlanning() {
           "sleep"
         );
 
-        // This is the flexible waking-time window.
-        // Fixed activities will occupy their own slots.
-        // The scheduler will use the remaining gaps.
+        // Flexible time starts after preparation.
+        // The scheduler can use this window for objectives.
 
         addEvent(
           "Personal time and goals",
-          wakeTime,
+          preparationEnd,
           bedtime,
           "personal",
           true
         );
+
+        // Explicitly reserve preparation.
+
+        if (preparation > 0) {
+
+          addEvent(
+            "Morning preparation",
+            preparationStart,
+            preparationEnd,
+            "routine"
+          );
+
+        }
 
         fixedActivities.forEach(item => {
           schedule.push({ ...item });
         });
 
         window.ascendWorkdayPlan = {
+
           date: selectedDate,
+
           dayType: "other",
 
           planningSettings: {
+
             bedtimeMinutes: bedtime,
+
             latestWakeTimeMinutes: latestWakeTime,
-            earliestWakeTimeMinutes: earliestWakeTime,
+
             minimumSleepMinutes,
-            preparationStartMinutes: earliestFixedStart,
+
+            preparationStartMinutes: preparationStart,
+
+            preparationEndMinutes: preparationEnd,
+
+            preparationMinutes: preparation,
+
             commuteHomeEndMinutes: earliestFixedStart,
+
             integrateGoalsInBreaks: false
+
           },
 
           sleepHours,
+
           wakeTime: formatTime(wakeTime),
+
           bedtime: formatTime(bedtime),
+
+          preparationMinutes: preparation,
 
           integrateGoalsInBreaks: false,
 
@@ -7761,37 +9724,31 @@ function initializeDailyPlanning() {
             (a, b) => a.startMinutes - b.startMinutes
           ),
 
-          unscheduledActivities,
+          unscheduledActivities: [],
 
-          // Keep track of objectives that already have
-          // fixed time slots so they are not scheduled twice.
-          fixedObjectiveIds: timedDailyActivities.map(
-            item => item.dailyObjectiveId
-          )
+          fixedObjectiveIds: [
+            ...fixedObjectiveIds
+          ]
+
         };
-
-        // Preserve the original timetable before
-        // inserting flexible Daily Objectives.
 
         window.ascendWorkdayPlan.baseSchedule =
           window.ascendWorkdayPlan.schedule.map(
             item => ({ ...item })
           );
 
-        // Allocate objectives into available time.
-
         scheduleDailyGoalActivities(
           window.ascendWorkdayPlan
         );
 
         // -------------------------------------
-        // ENSURE EVERY UNFINISHED OBJECTIVE
-        // IS REPRESENTED IN THE PLAN
+        // VERIFY OBJECTIVE REPRESENTATION
         // -------------------------------------
 
         const plan = window.ascendWorkdayPlan;
 
         const representedIds = new Set([
+
           ...plan.schedule
             .map(item => item.dailyObjectiveId)
             .filter(Boolean),
@@ -7799,6 +9756,7 @@ function initializeDailyPlanning() {
           ...plan.unscheduledActivities
             .map(item => item.dailyObjectiveId)
             .filter(Boolean)
+
         ]);
 
         existingDailyObjectives.forEach(item => {
@@ -7806,20 +9764,30 @@ function initializeDailyPlanning() {
           if (representedIds.has(item.id)) return;
 
           plan.unscheduledActivities.push({
+
             id: `unscheduled-${item.id}`,
+
             title: getObjectiveTitle(item),
+
             type: "daily-objective",
+
             goalId: item.goalId || null,
             activityId: item.activityId || null,
+
             dailyObjectiveId: item.id,
+
             target: item.target,
             unit: item.unit || "",
             achieved: item.achieved || 0,
+
             estimatedMinutes: getRemainingMinutes(item),
+
             originalDate: item.date,
+
             reason: item.date < selectedDate
               ? "Carried forward from an earlier date because no suitable time was available."
               : "This objective could not be allocated to the timetable."
+
           });
 
         });
@@ -7912,21 +9880,22 @@ function initializeDailyPlanning() {
         }
 
         // -------------------------------------
-        // FIXED WORKDAY SETTINGS
+        // WORKDAY TIME SETTINGS
         // -------------------------------------
 
-        const bedtime = 21 * 60;
-        const latestWakeTime = 7 * 60;
-        const earliestWakeTime = 5 * 60;
-        const minimumSleepMinutes = 8 * 60;
-
         const travelToStart = workStart - travelTo;
-        const preparationStart = travelToStart - preparation;
-        const commuteHomeEnd = workEnd + travelFrom;
 
-        if (preparationStart < earliestWakeTime) {
+        const preparationStart =
+          travelToStart - preparation;
+
+        const commuteHomeEnd =
+          workEnd + travelFrom;
+
+        if (
+          preparationStart < earliestWakeAllowedBySleep
+        ) {
           alert(
-            "Your work start time, travel and preparation require you to begin before 5:00 AM. Please adjust these commitments."
+            "Your work start time, travel and preparation require you to begin before your minimum sleep allowance. Please adjust these commitments or your bedtime."
           );
           return;
         }
@@ -7939,27 +9908,39 @@ function initializeDailyPlanning() {
         }
 
         // -------------------------------------
-        // OBJECTIVES ELIGIBLE FOR THIS DATE
+        // GET ELIGIBLE DAILY OBJECTIVES
         // -------------------------------------
 
-        const todayObjectives = (data.daily || []).filter(item =>
-          item.date <= selectedDate &&
-          (item.date === selectedDate || item.date < todayDate) &&
-          isUnfinished(item)
-        );
+        const todayObjectives =
+          getEligibleObjectives(selectedDate);
 
-        const requiredGoalMinutes = todayObjectives.reduce(
-          (total, item) => total + getRemainingMinutes(item),
-          0
-        );
+        const ordinaryObjectives =
+          getOrdinaryObjectives(todayObjectives);
+
+        const prayerWorkload =
+          getPrayerWorkload(todayObjectives);
 
         // -------------------------------------
-        // DETERMINE WAKE-UP TIME
+        // CALCULATE REMAINING WORKLOAD
+        // -------------------------------------
+
+        const ordinaryMinutes =
+          ordinaryObjectives.reduce(
+            (total, item) =>
+              total + getRemainingMinutes(item),
+            0
+          );
+
+        const requiredGoalMinutes =
+          ordinaryMinutes + prayerWorkload.totalMinutes;
+
+        // -------------------------------------
+        // CALCULATE AVAILABLE TIME
         // -------------------------------------
 
         const normalWakeTime = Math.min(
           latestWakeTime,
-          preparationStart
+          preparationStart - prayerWorkload.morningMinutes
         );
 
         const morningAvailable = Math.max(
@@ -7982,41 +9963,47 @@ function initializeDailyPlanning() {
           eveningAvailable +
           flexibleBreakMinutes;
 
-        const additionalMorningTime = Math.max(
-          0,
-          requiredGoalMinutes - availableAtNormalWake
-        );
+        const wakeTime = calculateWakeTime({
 
-        let wakeTime = Math.max(
-          earliestWakeTime,
-          normalWakeTime - additionalMorningTime
-        );
+          normalWakeTime,
 
-        const earliestWakeAllowedBySleep =
-          bedtime - (1440 - minimumSleepMinutes);
+          requiredMinutes: requiredGoalMinutes,
 
-        wakeTime = Math.max(
-          wakeTime,
-          earliestWakeAllowedBySleep,
-          earliestWakeTime
-        );
+          availableMinutes: availableAtNormalWake,
 
-        if (wakeTime > preparationStart) {
+          morningPrayerMinutes: prayerWorkload.morningMinutes
+
+        });
+
+        if (
+          wakeTime < earliestWakeAllowedBySleep ||
+          wakeTime + prayerWorkload.morningMinutes > preparationStart
+        ) {
+
           console.error("ASCEND wake-up calculation:", {
-            preparation,
-            travelTo,
-            workStart,
-            preparationStart,
-            normalWakeTime,
+
             requiredGoalMinutes,
-            availableAtNormalWake,
-            additionalMorningTime,
+
+            ordinaryMinutes,
+
+            prayerWorkload,
+
+            morningAvailable,
+
+            eveningAvailable,
+
+            flexibleBreakMinutes,
+
+            normalWakeTime,
+
             wakeTime
+
           });
 
           alert(
-            "ASCEND could not calculate a valid wake-up time. Please check your preparation and travel settings."
+            "Your current workload and morning preparation cannot fit while protecting the minimum eight hours of sleep. Please adjust your commitments."
           );
+
           return;
         }
 
@@ -8040,14 +10027,20 @@ function initializeDailyPlanning() {
           if (end <= start) return;
 
           schedule.push({
+
             id: crypto.randomUUID(),
+
             title,
+
             startTime: formatTime(start),
             endTime: formatTime(end),
+
             startMinutes: start,
             endMinutes: end,
+
             type,
             flexible
+
           });
         };
 
@@ -8133,28 +10126,41 @@ function initializeDailyPlanning() {
         );
 
         window.ascendWorkdayPlan = {
+
           date: selectedDate,
+
           dayType: "workday",
 
           planningSettings: {
+
             bedtimeMinutes: bedtime,
+
             latestWakeTimeMinutes: latestWakeTime,
-            earliestWakeTimeMinutes: earliestWakeTime,
+
             minimumSleepMinutes,
+
             preparationStartMinutes: preparationStart,
+
             commuteHomeEndMinutes: commuteHomeEnd,
+
             integrateGoalsInBreaks: integrateBreaks
+
           },
 
           sleepHours,
+
           wakeTime: formatTime(wakeTime),
+
           bedtime: formatTime(bedtime),
 
           preparationMinutes: preparation,
+
           travelToWorkMinutes: travelTo,
+
           travelFromWorkMinutes: travelFrom,
 
           workStart: formatTime(workStart),
+
           workEnd: formatTime(workEnd),
 
           integrateGoalsInBreaks: integrateBreaks,
@@ -8164,6 +10170,7 @@ function initializeDailyPlanning() {
           ),
 
           unscheduledActivities: []
+
         };
 
         window.ascendWorkdayPlan.baseSchedule =
@@ -8175,9 +10182,14 @@ function initializeDailyPlanning() {
           window.ascendWorkdayPlan
         );
 
+        // -------------------------------------
+        // VERIFY OBJECTIVE REPRESENTATION
+        // -------------------------------------
+
         const plan = window.ascendWorkdayPlan;
 
         const representedIds = new Set([
+
           ...plan.schedule
             .map(item => item.dailyObjectiveId)
             .filter(Boolean),
@@ -8185,6 +10197,7 @@ function initializeDailyPlanning() {
           ...plan.unscheduledActivities
             .map(item => item.dailyObjectiveId)
             .filter(Boolean)
+
         ]);
 
         todayObjectives.forEach(item => {
@@ -8192,28 +10205,45 @@ function initializeDailyPlanning() {
           if (representedIds.has(item.id)) return;
 
           plan.unscheduledActivities.push({
+
             id: `unscheduled-${item.id}`,
+
             title: getObjectiveTitle(item),
+
             type: "daily-objective",
+
             goalId: item.goalId || null,
             activityId: item.activityId || null,
+
             dailyObjectiveId: item.id,
+
             target: item.target,
             unit: item.unit || "",
             achieved: item.achieved || 0,
+
             estimatedMinutes: getRemainingMinutes(item),
+
             originalDate: item.date,
+
             reason: item.date < selectedDate
               ? "Carried forward from an earlier date because no suitable time was available."
               : "This objective could not be allocated to the timetable."
+
           });
 
         });
 
-      } else {
+      }
+
+      // =====================================
+      // INVALID DAY TYPE
+      // =====================================
+
+      else {
 
         alert("Please select a day type first.");
         return;
+
       }
 
       // =====================================
@@ -8246,8 +10276,11 @@ function initializeDailyPlanning() {
       if (generateSection) generateSection.hidden = true;
 
       if (typeof renderDailyTimeline !== "function") {
+
         console.error("renderDailyTimeline() is missing.");
+
         alert("The timetable display function is missing.");
+
         return;
       }
 
@@ -8269,23 +10302,25 @@ function initializeDailyPlanning() {
 
       console.error("Timetable generation failed:", error);
 
-      alert("Unable to generate your timetable. Please try again.");
+      alert(
+        "Unable to generate your timetable. Please try again."
+      );
 
     } finally {
 
       generateButton.innerHTML = originalButtonContent;
+
       generateButton.disabled = false;
+
       generateButton.removeAttribute("aria-busy");
 
       delete generateButton.dataset.generating;
+
     }
 
   });
 
 }
-
-
-
 
 // =====================================
 // GET TODAY'S LOCAL DATE
