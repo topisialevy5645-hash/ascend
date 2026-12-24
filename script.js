@@ -1989,9 +1989,14 @@ if (
   };
 
 
+const saveGoalButton = $("saveGoalBtn");
+
+if (saveGoalButton) {
+  saveGoalButton.classList.add("is-saving");
+}
+
 try {
   const isBiblePlan = /bible/i.test(goal.title);
-
   let specificData = {};
 
   try {
@@ -2092,6 +2097,13 @@ if (yearlyTrigger) {
   console.error("Goal creation error:", error);
 
   toast(error.message || "Unable to create goal.");
+
+} finally {
+
+  if (saveGoalButton) {
+    saveGoalButton.classList.remove("is-saving");
+  }
+
 }
 
 });
@@ -8288,24 +8300,4 @@ function getTodayLocalDate() {
   const day = String(today.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
-}
-// =====================================
-// ADD YEARLY GOAL BUTTON SPIN
-// =====================================
-
-const saveGoalButton = document.getElementById("saveGoalBtn");
-
-if (saveGoalButton) {
-  saveGoalButton.addEventListener("click", () => {
-    saveGoalButton.classList.remove("spin-icon");
-
-    // Restart the animation
-    void saveGoalButton.offsetWidth;
-
-    saveGoalButton.classList.add("spin-icon");
-
-    setTimeout(() => {
-      saveGoalButton.classList.remove("spin-icon");
-    }, 550);
-  });
 }

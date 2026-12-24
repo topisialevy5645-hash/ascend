@@ -3836,16 +3836,18 @@ body.dark .activity-subsection h4 {
   background: rgba(39, 150, 107, 0.16);
 }
 /* =====================================
-   ADD YEARLY GOAL — SPIN ANIMATION
+   ADD YEARLY GOAL — CONTINUOUS SAVE SPIN
 ===================================== */
 
-#saveGoalBtn i,
-#saveGoalBtn svg {
-  transition: transform 0.5s ease;
-  transform-origin: center;
+@keyframes goalSaveSpin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-#saveGoalBtn.spin-icon i,
-#saveGoalBtn.spin-icon svg {
-  transform: rotate(360deg);
+#saveGoalBtn.is-saving i,
+#saveGoalBtn.is-saving svg {
+  animation: goalSaveSpin 0.3s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
 }
