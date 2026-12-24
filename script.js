@@ -8289,3 +8289,23 @@ function getTodayLocalDate() {
 
   return `${year}-${month}-${day}`;
 }
+// =====================================
+// ADD YEARLY GOAL BUTTON SPIN
+// =====================================
+
+const saveGoalButton = document.getElementById("saveGoalBtn");
+
+if (saveGoalButton) {
+  saveGoalButton.addEventListener("click", () => {
+    saveGoalButton.classList.remove("spin-icon");
+
+    // Restart the animation
+    void saveGoalButton.offsetWidth;
+
+    saveGoalButton.classList.add("spin-icon");
+
+    setTimeout(() => {
+      saveGoalButton.classList.remove("spin-icon");
+    }, 550);
+  });
+}

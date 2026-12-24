@@ -3835,3 +3835,17 @@ body.dark .activity-subsection h4 {
   color: #27966b;
   background: rgba(39, 150, 107, 0.16);
 }
+/* =====================================
+   ADD YEARLY GOAL — SPIN ANIMATION
+===================================== */
+
+#saveGoalBtn i,
+#saveGoalBtn svg {
+  transition: transform 0.5s ease;
+  transform-origin: center;
+}
+
+#saveGoalBtn.spin-icon i,
+#saveGoalBtn.spin-icon svg {
+  transform: rotate(360deg);
+}
