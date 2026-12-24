@@ -4632,8 +4632,14 @@ function refreshSavedDailyPlan(plan, date) {
         0
       );
 
+      // Wake no later than the first morning commitment.
+
+      const normalWakeTime = Number.isFinite(preparationStart)
+        ? Math.min(latestWakeTime, preparationStart)
+        : latestWakeTime;
+
       const morningAvailable = Number.isFinite(preparationStart)
-        ? Math.max(0, preparationStart - latestWakeTime)
+        ? Math.max(0, preparationStart - normalWakeTime)
         : 0;
 
       const eveningAvailable = Number.isFinite(commuteHomeEnd)
@@ -4680,10 +4686,14 @@ function refreshSavedDailyPlan(plan, date) {
         requiredGoalMinutes - availableAtLatestWake
       );
 
+      // Calculate wake time from the actual first commitment.
+
       let wakeTime = Math.max(
         earliestWakeTime,
-        latestWakeTime - additionalMorningTime
+        normalWakeTime - additionalMorningTime
       );
+
+      // Protect the minimum eight hours of sleep.
 
       const earliestAllowedBySleep =
         bedtime - (1440 - minimumSleepMinutes);
