@@ -620,60 +620,448 @@
 
         </button>
 
-        <div id="yearlyFormContent" hidden>
+       <div id="yearlyFormContent" hidden>
+<form id="goalForm">
+    
+<!-- =====================================
+     STEP 1: SELECT LIFE AREA
+===================================== -->
 
-          <form id="goalForm">
+<div class="form-grid">
+
+  <div class="field full">
+    <label for="goalCategory">1. Choose a life area</label>
+
+    <select id="goalCategory" required>
+      <option value="">Select a life area</option>
+      <option value="Spirituality">Spirituality</option>
+      <option value="Health & Fitness">Health & Fitness</option>
+      <option value="Personal Development">Personal Development</option>
+      <option value="Education & Learning">Education & Learning</option>
+      <option value="Career & Profession">Career & Profession</option>
+      <option value="Finance & Wealth">Finance & Wealth</option>
+      <option value="Family">Family</option>
+      <option value="Relationships & Social Life">Relationships & Social Life</option>
+      <option value="Business & Entrepreneurship">Business & Entrepreneurship</option>
+      <option value="Lifestyle & Recreation">Lifestyle & Recreation</option>
+      <option value="Other">Other</option>
+    </select>
+  </div>
+
+  <!-- STEP 2: SUGGESTED GOALS -->
+
+  <div class="field full" id="goalSuggestionField" hidden>
+    <label for="goalSuggestion">2. Choose a suggested goal</label>
+
+    <select id="goalSuggestion">
+      <option value="">Choose a suggested goal</option>
+      <option value="custom">+ Create my own goal</option>
+    </select>
+
+    <small>Choose a suggestion or create a goal of your own.</small>
+  </div>
+
+  <!-- CUSTOM GOAL -->
+
+  <div class="field full" id="customGoalField" hidden>
+    <label for="customGoalTitle">Enter your custom goal</label>
+
+    <input
+      type="text"
+      id="customGoalTitle"
+      placeholder="What would you like to achieve?">
+  </div>
+<!-- SMART GOAL-SPECIFIC QUESTIONS -->
+<div class="field full" id="goalSpecificQuestions" hidden>
+  <div class="section-heading">
+    <h3 id="goalQuestionsHeading">Tell us more about your goal</h3>
+    <p id="goalQuestionsDescription">
+      Add details to help Ascend create a practical plan.
+    </p>
+  </div>
+
+  <div id="goalQuestionsFields" class="form-grid"></div>
+</div>
+  <!-- Existing JavaScript continues using this ID -->
+  <input type="hidden" id="goalTitle">
+  
+  <!-- STEP 3: GOAL DETAILS -->
+
+  <div class="form-grid full" id="goalDetailsFields" hidden>
+
+    <div class="field">
+      <label for="goalPriority">Priority</label>
+      <select id="goalPriority">
+        <option>High</option>
+        <option selected>Medium</option>
+        <option>Low</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="goalStartDate">Start date</label>
+      <input type="date" id="goalStartDate" required>
+    </div>
+
+    <div class="field">
+      <label for="goalEndDate">Target completion date</label>
+      <input type="date" id="goalEndDate" required>
+    </div>
+
+    <!-- Temporary compatibility fields.
+         We will move scheduling to activities later. -->
+
+    <div class="field full">
+      <label for="goalCommitment">Commitment structure</label>
+      <select id="goalCommitment">
+        <option value="monthly">Monthly commitments only</option>
+        <option value="daily">Daily commitments only</option>
+        <option value="both" selected>Monthly + Daily commitments</option>
+      </select>
+    </div>
+
+    <div class="field full" id="goalDaysPerWeekField">
+      <label for="goalDaysPerWeek">
+        How many days per week will you work on this goal?
+      </label>
+
+      <select id="goalDaysPerWeek">
+        <option value="1">1 day per week</option>
+        <option value="2">2 days per week</option>
+        <option value="3">3 days per week</option>
+        <option value="4">4 days per week</option>
+        <option value="5">5 days per week</option>
+        <option value="6">6 days per week</option>
+        <option value="7" selected>Every day (7 days)</option>
+      </select>
+    </div>
+
+    <div class="field full">
+      <label for="goalWhy">Why is this important?</label>
+      <textarea
+        id="goalWhy"
+        placeholder="Describe why you want to achieve this...">
+      </textarea>
+    </div>
+<!-- DOES THIS GOAL REQUIRE MULTIPLE ACTIVITIES? -->
+<div class="field full" id="multipleActivitiesQuestion">
+
+  <label for="goalHasMultipleActivities">
+    Does this goal require more than one activity?
+  </label>
+
+  <select id="goalHasMultipleActivities" required>
+    <option value="">Choose an answer</option>
+    <option value="no">No — one main activity is enough</option>
+    <option value="yes">Yes — I need multiple activities</option>
+  </select>
+
+   <small>
+    Choose Yes if you need to perform different activities
+    to achieve this goal.
+  </small>
+
+</div>
+
+<!-- TARGET FOR GOALS WITHOUT MULTIPLE ACTIVITIES -->
+<div class="field full" id="singleGoalTargetFields" hidden>
+
+  <div class="form-group">
+    <label for="goalTarget">What do you want to achieve?</label>
+    <input
+      type="number"
+      id="goalTarget"
+      min="0.01"
+      step="any"
+      placeholder="e.g. 1200">
+  </div>
+
+  <div class="form-group">
+    <label for="goalTargetUnit">Measurement unit</label>
+    <input
+      type="text"
+      id="goalTargetUnit"
+      placeholder="e.g. pages, questions, KSh, kg">
+  </div>
+
+  <div class="form-group">
+    <label for="goalTargetFrequency">How often will you work towards this target?</label>
+
+    <select id="goalTargetFrequency">
+      <option value="daily">Daily</option>
+      <option value="weekdays">Selected days of the week</option>
+      <option value="weekly">Weekly</option>
+      <option value="monthly">Monthly</option>
+      <option value="once">One-time target</option>
+    </select>
+  </div>
+
+    <div class="form-group" id="goalTargetWeekdaysField" hidden>
+    <label>Select your working days</label>
+
+    <div class="weekday-options">
+      <label><input type="checkbox" name="goalTargetWeekdays" value="1"> Mon</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="2"> Tue</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="3"> Wed</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="4"> Thu</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="5"> Fri</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="6"> Sat</label>
+      <label><input type="checkbox" name="goalTargetWeekdays" value="0"> Sun</label>
+    </div>
+  </div>
+
+  
+<!-- ESTIMATED DURATION FOR SINGLE-ACTIVITY GOALS -->
+<div class="form-group">
+  <label for="singleGoalEstimatedMinutes">
+    Estimated time required (minutes)
+  </label>
+
+  <input
+    type="number"
+    id="singleGoalEstimatedMinutes"
+    min="5"
+    step="5"
+    value="30"
+    required
+  >
+
+  <small class="field-hint">
+    How long should ASCEND reserve for this activity each time it is scheduled?
+  </small>
+</div>
+</div>
+
+<!-- =====================================
+     GOAL ACTIVITIES BUILDER
+===================================== -->
+
+<div class="activity-builder-section full" id="activityBuilderSection" hidden>
+
+  <div class="section-heading">
+    <h3>Build Your Action Plan</h3>
+    <p>
+      Turn your goal into practical activities.
+      Each activity can have its own schedule and measurable target.
+    </p>
+  </div>
+
+  <!-- SAVED ACTIVITY DRAFTS -->
+  <div id="activityDraftList" class="activity-draft-list">
+    <div class="empty-state">
+      <p>No activities added yet.</p>
+      <small>
+        Start by adding the activities that will help you achieve this goal.
+      </small>
+    </div>
+  </div>
+
+  <!-- ACTIVITY EDITOR -->
+  <div class="activity-editor panel">
+
+    <div class="activity-editor-heading">
+      <div>
+        <span class="eyebrow gold-text">GOAL PLANNING</span>
+        <h3 id="activityEditorHeading">Add an Activity</h3>
+        <p>Define what you will do and how often you will do it.</p>
+      </div>
+
+      <div class="activity-editor-icon">
+        <i data-lucide="list-checks"></i>
+      </div>
+    </div>
+
+    <div class="form-grid">
+
+      <!-- ACTIVITY TYPE -->
+      <div class="field full">
+        <label for="activityType">Activity type</label>
+
+        <select id="activityType">
+          <option value="standard">General activity</option>
+          <option value="book">Book reading</option>
+        </select>
+      </div>
+
+      <!-- BOOK DETAILS -->
+      <div id="bookActivityFields" class="field full" hidden>
+
+        <div class="activity-subsection">
+          <h4>Book details</h4>
+          <p>Set up your reading activity.</p>
+        </div>
 
         <div class="form-grid">
 
-  <div class="field full">
-    <label>Goal title</label>
-    <input
-      id="goalTitle"
-      required
-      placeholder="e.g. Build a successful business">
-  </div>
+          <div class="field">
+            <label for="activityBookAuthor">Book author</label>
+            <input
+              type="text"
+              id="activityBookAuthor"
+              placeholder="e.g. Cal Newport">
+          </div>
 
-  <div class="field">
-    <label>Category</label>
-    <select id="goalCategory">
-      <option>Career</option>
-      <option>Financial</option>
-      <option>Health & Fitness</option>
-      <option>Education</option>
-      <option>Business</option>
-      <option>Relationships</option>
-      <option>Personal Growth</option>
-      <option>Spiritual Growth</option>
-      <option>Other</option>
-    </select>
-  </div>
+          <div class="field">
+            <label for="activityBookPages">Total book pages</label>
+            <input
+              type="number"
+              id="activityBookPages"
+              min="1"
+              step="1"
+              placeholder="e.g. 650">
+          </div>
 
-  <div class="field">
-    <label>Priority</label>
-    <select id="goalPriority">
-      <option>High</option>
-      <option>Medium</option>
-      <option>Low</option>
-    </select>
-  </div>
+        </div>
 
-  <div class="field full">
-    <label>Why is this important?</label>
-    <textarea
-      id="goalWhy"
-      placeholder="Describe why you want to achieve this..."></textarea>
+        <small class="field-hint">
+          Ascend will distribute your reading target across your
+          selected reading days and goal period.
+        </small>
+
+      </div>
+
+      <!-- ACTIVITY NAME -->
+      <div class="field full">
+        <label for="activityTitle">Activity name</label>
+
+        <input
+          type="text"
+          id="activityTitle"
+          placeholder="e.g. Read 20 pages of Deep Work">
+      </div>
+
+      <!-- FREQUENCY -->
+      <div class="field full">
+        <label for="activityFrequency">Activity schedule</label>
+
+        <select id="activityFrequency">
+          <option value="daily">Daily</option>
+          <option value="weekdays">Selected days of the week</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+          <option value="interval">Every few days</option>
+          <option value="once">One-time activity</option>
+          <option value="event">Flexible / Whenever possible</option>
+        </select>
+      </div>
+
+      <!-- WEEKDAYS -->
+      <div class="field full" id="activityWeekdaysField" hidden>
+        <label>Select your working days</label>
+
+        <div class="weekday-options">
+          <label><input type="checkbox" name="activityWeekdays" value="1"> Mon</label>
+          <label><input type="checkbox" name="activityWeekdays" value="2"> Tue</label>
+          <label><input type="checkbox" name="activityWeekdays" value="3"> Wed</label>
+          <label><input type="checkbox" name="activityWeekdays" value="4"> Thu</label>
+          <label><input type="checkbox" name="activityWeekdays" value="5"> Fri</label>
+          <label><input type="checkbox" name="activityWeekdays" value="6"> Sat</label>
+          <label><input type="checkbox" name="activityWeekdays" value="0"> Sun</label>
+        </div>
+      </div>
+
+      <!-- INTERVAL -->
+      <div class="field full" id="activityIntervalField" hidden>
+        <label for="activityInterval">Repeat every how many days?</label>
+
+        <input
+          type="number"
+          id="activityInterval"
+          min="1"
+          value="2">
+      </div>
+
+      <!-- ONE-TIME DATE -->
+      <div class="field full" id="activityDateField" hidden>
+        <label for="activityScheduledDate">Scheduled date</label>
+
+        <input type="date" id="activityScheduledDate">
+      </div>
+            <!-- ESTIMATED ACTIVITY DURATION -->
+      <div class="field full">
+        <label for="activityEstimatedMinutes">
+          Estimated time required (minutes)
+        </label>
+
+        <input
+          type="number"
+          id="activityEstimatedMinutes"
+          min="5"
+          step="5"
+          value="30"
+          required>
+
+        <small class="field-hint">
+          How long should ASCEND reserve for this activity each time it is scheduled?
+        </small>
+      </div>
+
+      <!-- MEASUREMENT -->
+      <div class="field full">
+        <label for="activityMeasurement">How will you measure progress?</label>
+
+        <select id="activityMeasurement">
+          <option value="completion">Completion (Done / Not Done)</option>
+          <option value="count">Number of times</option>
+          <option value="duration">Duration (minutes / hours)</option>
+          <option value="quantity">Quantity (pages, chapters, questions, etc.)</option>
+          <option value="amount">Money amount</option>
+        </select>
+      </div>
+
+      <!-- TARGET AND UNIT -->
+      <div class="field">
+        <label for="activityTarget">Target</label>
+
+        <input
+          type="number"
+          id="activityTarget"
+          min="0"
+          step="any"
+          placeholder="e.g. 20">
+      </div>
+
+      <div class="field">
+        <label for="activityUnit">Measurement unit</label>
+
+        <input
+          type="text"
+          id="activityUnit"
+          placeholder="e.g. pages, minutes, KSh">
+      </div>
+
+    </div>
+
+    <div class="activity-editor-footer">
+
+      <small>
+        <i data-lucide="info"></i>
+        You can add more activities to this goal.
+      </small>
+
+      <button type="button" id="addActivityBtn" class="primary-btn">
+        <i data-lucide="plus"></i>
+        Add Activity
+      </button>
+
+    </div>
+
   </div>
 
 </div>
 
-            <button class="primary-btn" type="submit">
-              <i data-lucide="plus"></i>
-              Add yearly goal
-            </button>
+<!-- END GOAL ACTIVITIES BUILDER -->
 
-          </form>
 
+
+            <button class="primary-btn" id="saveGoalBtn" type="submit" hidden>
+  <i data-lucide="plus"></i>
+  Add yearly goal
+</button>
+
+</div>
+
+</form>
         </div>
 
       </div>
@@ -736,86 +1124,7 @@
       </div>
 
 
-      <!-- COLLAPSIBLE MONTHLY OBJECTIVE FORM -->
-      <div class="panel form-panel">
-
-        <button
-          type="button"
-          class="collapse-trigger"
-          data-collapse-trigger="monthlyFormContent"
-          aria-expanded="false">
-
-          <span>
-            <i data-lucide="plus-circle"></i>
-            Add a monthly objective
-          </span>
-
-          <i data-lucide="chevron-down" class="collapse-icon"></i>
-
-        </button>
-
-
-        <div id="monthlyFormContent" hidden>
-
-          <form id="monthlyForm">
-
-            <div class="form-grid">
-
-              <div class="field">
-                <label>Select month</label>
-
-                <select id="monthlyMonth"></select>
-              </div>
-
-              <div class="field">
-                <label>Connect to yearly goal</label>
-
-                <select id="monthlyGoal" required>
-                  <option value="">Choose a goal</option>
-                </select>
-              </div>
-
-              <div class="field full">
-                <label>Objective</label>
-
-                <input
-                  id="monthlyTitle"
-                  required
-                  placeholder="e.g. Save KSh 30,000">
-              </div>
-
-              <div class="field">
-                <label>Target amount</label>
-
-                <input
-                  id="monthlyTarget"
-                  type="number"
-                  min="1"
-                  placeholder="e.g. 30000">
-              </div>
-
-              <div class="field">
-                <label>Unit</label>
-
-                <input
-                  id="monthlyUnit"
-                  placeholder="e.g. KSh, books, hours">
-              </div>
-
-            </div>
-
-            <button class="primary-btn" type="submit">
-
-              <i data-lucide="plus"></i>
-              Add objective
-
-            </button>
-
-          </form>
-
-        </div>
-
-      </div>
+      
 
 
       <!-- SELECTED MONTH OBJECTIVES -->
@@ -830,174 +1139,392 @@
     </section>
 
 
-    <!-- DAILY OBJECTIVES -->
-    <section class="tab-panel" id="daily">
+  
+<!-- =========================================
+     DAILY EXECUTION — INTELLIGENT DAY PLANNER
+========================================= -->
 
-      <div class="section-intro">
+<section class="tab-panel" id="daily">
+
+  <div class="section-intro">
+    <div>
+      <span class="eyebrow gold-text">YOUR DAILY COMMAND CENTRE</span>
+      <h2>Daily Execution</h2>
+      <p>Organize your time, execute your priorities and make room for life.</p>
+    </div>
+  </div>
+
+  <!-- DAILY PLAN OVERVIEW -->
+  <div class="panel daily-planner-hero">
+
+    <div class="daily-planner-heading">
+      <div>
+        <span class="eyebrow gold-text">YOUR DAY, INTENTIONALLY PLANNED</span>
+        <h2 id="dailyPlanHeading">Let's plan your day.</h2>
+        <p id="dailyPlanDescription">
+          ASCEND will organize your commitments, personal activities and routine.
+        </p>
+      </div>
+
+      <div class="daily-planner-icon">
+        <i data-lucide="calendar-clock"></i>
+      </div>
+    </div>
+
+    <div class="daily-plan-controls">
+
+      <div class="field">
+        <label for="dailyPlanDate">Choose date</label>
+        <input type="date" id="dailyPlanDate">
+      </div>
+
+      <button type="button" class="primary-btn" id="planDayBtn">
+  <i data-lucide="sparkles"></i>
+  <span id="planDayBtnText">Plan My Day</span>
+</button>
+
+    </div>
+
+    <div class="daily-plan-summary" id="dailyPlanSummary">
+
+      <div>
+        <span>Scheduled activities</span>
+        <strong id="scheduledActivityCount">0</strong>
+      </div>
+
+      <div>
+        <span>Available time</span>
+        <strong id="availableTimeDisplay">—</strong>
+      </div>
+
+      <div>
+        <span>Sleep target</span>
+        <strong id="sleepTargetDisplay">—</strong>
+      </div>
+
+    </div>
+
+  </div>
+  <!-- DAILY PLANNING SETUP -->
+  <div class="panel daily-setup-panel" id="dailyPlanningSetup" hidden>
+
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow gold-text">STEP 1 · PLAN YOUR DAY</span>
+        <h3>What kind of day are you planning?</h3>
+        <p>Choose the type of day so ASCEND can organize your schedule appropriately.</p>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="dailyDayType">Select your day type</label>
+
+      <select id="dailyDayType">
+        <option value="">Choose your day type</option>
+        <option value="workday">Normal working day</option>
+        <option value="other">Other</option>
+      </select>
+    </div>
+
+    <div id="dailyDayTypeMessage" class="field-hint">
+      Your selected day type will determine the planning questions.
+    </div>
+
+  </div>
+  <!-- NORMAL WORKING DAY SETUP -->
+<div class="panel daily-setup-panel" id="normalWorkdaySetup" hidden>
+
+  <div class="panel-heading">
+    <div>
+      <span class="eyebrow gold-text">STEP 2 · WORKING DAY</span>
+      <h3>Set up your working day</h3>
+      <p>Tell ASCEND about your morning routine, work hours, breaks and commute.</p>
+    </div>
+  </div>
+
+  <div class="form-grid">
+
+    <div class="field full">
+      <label for="morningPreparationMinutes">
+        Morning preparation time (minutes)
+      </label>
+      <input
+        type="number"
+        id="morningPreparationMinutes"
+        min="0"
+        step="5"
+        value="60"
+        required>
+    </div>
+
+    <div class="field">
+      <label for="workStartTime">Work starts at</label>
+      <input type="time" id="workStartTime" value="08:00" required>
+    </div>
+
+    <div class="field">
+      <label for="workEndTime">Work ends at</label>
+      <input type="time" id="workEndTime" value="17:00" required>
+    </div>
+
+    <div class="field full">
+      <label for="travelToWorkMinutes">
+        Travel time to work (minutes)
+      </label>
+      <input
+        type="number"
+        id="travelToWorkMinutes"
+        min="0"
+        step="5"
+        value="30"
+        required>
+    </div>
+
+    <div class="field full">
+      <label for="travelFromWorkMinutes">
+        Travel time back home (minutes)
+      </label>
+      <input
+        type="number"
+        id="travelFromWorkMinutes"
+        min="0"
+        step="5"
+        value="30"
+        required>
+    </div>
+
+    <div class="field">
+      <label for="morningBreakStart">Morning break starts</label>
+      <input type="time" id="morningBreakStart" value="10:00">
+    </div>
+
+    <div class="field">
+      <label for="morningBreakEnd">Morning break ends</label>
+      <input type="time" id="morningBreakEnd" value="10:15">
+    </div>
+
+    <div class="field">
+      <label for="lunchBreakStart">Lunch break starts</label>
+      <input type="time" id="lunchBreakStart" value="13:00">
+    </div>
+
+    <div class="field">
+      <label for="lunchBreakEnd">Lunch break ends</label>
+      <input type="time" id="lunchBreakEnd" value="14:00">
+    </div>
+
+    <div class="field full">
+      <label for="integrateGoalsInBreaks">
+        Can personal goals be scheduled during your work breaks?
+      </label>
+      <select id="integrateGoalsInBreaks">
+        <option value="no">No — keep breaks free</option>
+        <option value="yes">Yes — use available break time</option>
+      </select>
+    </div>
+
+  </div>
+
+</div>
+
+<!-
+<!-- =====================================
+     OTHER DAY SETUP
+===================================== -->
+
+<div class="panel daily-setup-panel" id="otherDaySetup" hidden>
+
+  <div class="panel-heading">
+    <div>
+      <span class="eyebrow gold-text">STEP 2 · PERSONAL DAY</span>
+      <h3>Plan your activities</h3>
+      <p>
+        Organize your morning routine, daily objectives
+        and additional activities.
+      </p>
+    </div>
+  </div>
+
+  <!-- MORNING PREPARATION -->
+  <div class="field full">
+    <label for="otherMorningPreparationMinutes">
+      Morning preparation time (minutes)
+    </label>
+
+    <input
+      type="number"
+      id="otherMorningPreparationMinutes"
+      min="0"
+      step="5"
+      value="60"
+      required
+    >
+
+    <small class="field-hint">
+      Time needed after waking up before starting your activities.
+    </small>
+  </div>
+
+  <!-- ADDITIONAL ACTIVITIES -->
+  <div id="otherDayActivitiesList"></div>
+
+  <button
+    type="button"
+    id="addOtherDayActivityBtn"
+    class="primary-btn">
+    <i data-lucide="plus"></i>
+    Add Activity
+  </button>
+
+</div>
+
+
+ <div class="panel daily-setup-panel" id="generateTimetableSection" hidden>
+
+  <div class="activity-editor-footer">
+    <small>
+      <i data-lucide="sparkles"></i>
+      ASCEND will organize your day around your working hours and personal priorities.
+    </small>
+
+    <button type="button" class="primary-btn" id="generateWorkdayPlanBtn">
+      <i data-lucide="calendar-check"></i>
+      Generate Timetable
+    </button>
+  </div>
+
+</div>
+  <!-- DAILY PLANNER NAVIGATION -->
+ <div class="daily-planner-navigation" id="dailyPlannerNavigation" hidden>
+    <button type="button"
+      class="daily-view-btn active"
+      data-daily-view="timeline">
+      <i data-lucide="calendar-clock"></i>
+      My Day
+    </button>
+
+    <button type="button"
+      class="daily-view-btn"
+      data-daily-view="activities">
+      <i data-lucide="list-checks"></i>
+      My Activities
+    </button>
+  </div>
+
+
+  <!-- =====================================
+       VIEW 1: MY DAY — DAILY TIMELINE
+  ====================================== -->
+
+  <div class="daily-view-panel" id="dailyTimelineView" hidden>
+    <div class="panel">
+
+      <div class="panel-heading">
         <div>
-          <h2>Daily Execution</h2>
-          <p>Your daily actions are what turn your vision into reality.</p>
+          <h3>Today's timetable</h3>
+          <p>Your commitments arranged in chronological order.</p>
+        </div>
+
+        <span class="year-pill" id="dailyScheduleStatus">
+          Not planned
+        </span>
+      </div>
+
+      <!-- DAILY SCHEDULE INSIGHTS -->
+      <div class="daily-schedule-insights" id="dailyScheduleInsights">
+        <div class="empty-state">
+          <i data-lucide="calendar-check"></i>
+          <p>Your daily schedule will appear here.</p>
+          <small>
+            Plan your day to see your routine, commitments,
+            activities and available time.
+          </small>
         </div>
       </div>
 
+      <!-- TIMELINE -->
+      <div class="daily-timeline" id="dailyTimeline">
 
-      <!-- COLLAPSIBLE CALENDAR -->
-      <div class="panel calendar-panel">
-
-        <button
-          type="button"
-          class="collapse-trigger"
-          data-collapse-trigger="calendarContent"
-          aria-expanded="false">
-
-          <span>
-            <i data-lucide="calendar-days"></i>
-            Daily Calendar
-          </span>
-
-          <i data-lucide="chevron-down" class="collapse-icon"></i>
-
-        </button>
-
-        <div id="calendarContent"hidden>
-
-          <div class="calendar-top">
-
-            <button class="icon-button" id="prevMonth">
-              <i data-lucide="chevron-left"></i>
-            </button>
-
-            <h3 id="calendarTitle">January 2027</h3>
-
-            <button class="icon-button" id="nextMonth">
-              <i data-lucide="chevron-right"></i>
-            </button>
-
-          </div>
-
-          <div class="calendar-weekdays">
-            <span>Sun</span>
-            <span>Mon</span>
-            <span>Tue</span>
-            <span>Wed</span>
-            <span>Thu</span>
-            <span>Fri</span>
-            <span>Sat</span>
-          </div>
-
-          <div id="calendarDays" class="calendar-days"></div>
-
+        <div class="empty-state">
+          <p>No timetable generated yet.</p>
+          <small>ASCEND will build your timetable around your availability.</small>
         </div>
 
       </div>
 
+    </div>
 
-      <!-- COLLAPSIBLE DAILY OBJECTIVE FORM -->
-      <div class="panel daily-form-panel">
 
-        <button
-          type="button"
-          class="collapse-trigger"
-          data-collapse-trigger="dailyFormContent"
-          aria-expanded="false">
+    <!-- SLEEP AND WAKE-UP RECOMMENDATIONS -->
+    <div class="panel daily-sleep-panel">
 
-          <span>
-            <i data-lucide="plus-circle"></i>
-            Add daily objective
-          </span>
+      <div class="panel-heading">
+        <div>
+          <h3>Sleep and wake-up plan</h3>
+          <p>Protect your rest while making time for your priorities.</p>
+        </div>
 
-          <i data-lucide="chevron-down" class="collapse-icon"></i>
+        <i data-lucide="moon-star"></i>
+      </div>
 
-        </button>
+      <div class="daily-sleep-grid">
 
-        <div id="dailyFormContent" hidden>
+        <div>
+          <span>Recommended bedtime</span>
+          <strong id="recommendedBedtime">—</strong>
+        </div>
 
-          <form id="dailyForm">
+        <div>
+          <span>Recommended wake-up</span>
+          <strong id="recommendedWakeTime">—</strong>
+        </div>
 
-            <div class="field">
-              <label>Date</label>
-
-              <input
-                type="date"
-                id="dailyDate"
-                required>
-            </div>
-
-            <div class="field">
-              <label>Related monthly objective</label>
-
-              <select id="dailyMonthly">
-                <option value="">
-                  Optional - choose objective
-                </option>
-              </select>
-            </div>
-
-            <div class="field">
-              <label>Daily task</label>
-
-              <input
-                id="dailyTitle"
-                required
-                placeholder="e.g. Read 20 pages">
-            </div>
-
-            <div class="form-grid">
-
-              <div class="field">
-                <label>Target</label>
-
-                <input
-                  type="number"
-                  id="dailyTarget"
-                  min="1"
-                  value="1">
-              </div>
-
-              <div class="field">
-                <label>Unit</label>
-
-                <input
-                  id="dailyUnit"
-                  placeholder="e.g. pages, hours">
-              </div>
-
-            </div>
-
-            <button class="primary-btn full-btn" type="submit">
-              <i data-lucide="plus"></i>
-              Add daily objective
-            </button>
-
-          </form>
-
+        <div>
+          <span>Expected sleep duration</span>
+          <strong id="recommendedSleepDuration">—</strong>
         </div>
 
       </div>
 
+      <p id="sleepRecommendationMessage">
+        ASCEND will calculate your sleep and wake-up recommendations
+        when it plans your day.
+      </p>
 
-      <!-- DAILY OBJECTIVES AND PROGRESS -->
-      <div class="panel daily-list-panel">
+    </div>
 
-        <div class="panel-heading">
+  </div>
 
-          <div>
-            <h3 id="selectedDateTitle">Today's objectives</h3>
 
-            <p>Record what you actually accomplish.</p>
-          </div>
+  <!-- =====================================
+       VIEW 2: MY ACTIVITIES
+  ====================================== -->
 
-          <span id="dailyCompletion" class="year-pill">
-            0% complete
-          </span>
+ <div class="daily-view-panel" id="dailyActivitiesView" hidden>
 
+    <!-- EXISTING DAILY OBJECTIVES AND PROGRESS -->
+    <div class="panel daily-list-panel">
+
+      <div class="panel-heading">
+
+        <div>
+          <h3 id="selectedDateTitle">Today's objectives</h3>
+          <p>Record what you actually accomplish.</p>
         </div>
 
-        <div id="dailyList"></div>
+        <span id="dailyCompletion" class="year-pill">
+          0% complete
+        </span>
 
       </div>
 
-    </section>
+      <div id="dailyList"></div>
+
+    </div>
+
+  </div>
+
+</section>
 
 
     <!-- ANALYTICS -->
